@@ -53,7 +53,7 @@ static JNI_CONTEXT: OnceLock<JniContext> = OnceLock::new();
 /// every actual bridge call on the Rust caller thread attached to the VM.
 /// This is critical: UsbDeviceConnection bulk I/O must never run inside
 /// wry's main-thread dispatch callback.
-fn with_jni<F, T>(f: F) -> Result<T, String>
+pub(super) fn with_jni<F, T>(f: F) -> Result<T, String>
 where
     F: FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> Result<T, String> + Send + 'static,
     T: Send + 'static,
@@ -77,7 +77,7 @@ where
     f(&mut env, context.activity.as_obj())
 }
 
-fn application_context<'local>(
+pub(super) fn application_context<'local>(
     env: &mut JNIEnv<'local>,
     activity: &JObject<'_>,
 ) -> Result<JObject<'local>, String> {
@@ -86,12 +86,20 @@ fn application_context<'local>(
         .map_err(|e| format!("getApplicationContext: {e}"))
 }
 
-/// Loaded through the activity's class loader - `env.find_class` from
-/// native code with no Java caller frame uses the boot class loader, which
-/// cannot see app classes. See `midi_android.rs::bridge_class`.
 fn bridge_class<'local>(
     env: &mut JNIEnv<'local>,
     activity: &JObject<'_>,
+) -> Result<JClass<'local>, String> {
+    load_class(env, activity, BRIDGE_CLASS)
+}
+
+/// Loaded through the activity's class loader - `env.find_class` from
+/// native code with no Java caller frame uses the boot class loader, which
+/// cannot see app classes. See `midi_android.rs::bridge_class`.
+pub(super) fn load_class<'local>(
+    env: &mut JNIEnv<'local>,
+    activity: &JObject<'_>,
+    class_name: &str,
 ) -> Result<JClass<'local>, String> {
     let activity_class = env
         .get_object_class(activity)
@@ -101,12 +109,12 @@ fn bridge_class<'local>(
         .and_then(|v| v.l())
         .map_err(|e| format!("getClassLoader: {e}"))?;
     let name = env
-        .new_string(BRIDGE_CLASS)
+        .new_string(class_name)
         .map_err(|e| format!("new_string: {e}"))?;
     let cls = env
         .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])
         .and_then(|v| v.l())
-        .map_err(|e| format!("loadClass {BRIDGE_CLASS}: {e}"))?;
+        .map_err(|e| format!("loadClass {class_name}: {e}"))?;
     Ok(JClass::from(cls))
 }
 
@@ -117,7 +125,7 @@ fn bridge_class<'local>(
 /// called immediately after any `call_static_method`/`call_method` that
 /// could have thrown - a pending exception poisons every further JNI call
 /// on this env until cleared.
-fn take_pending_exception(env: &mut JNIEnv<'_>) -> Result<(), String> {
+pub(super) fn take_pending_exception(env: &mut JNIEnv<'_>) -> Result<(), String> {
     if !env.exception_check().unwrap_or(false) {
         return Ok(());
     }
@@ -144,7 +152,7 @@ fn take_pending_exception(env: &mut JNIEnv<'_>) -> Result<(), String> {
     Err(message)
 }
 
-fn jstring_to_rust(env: &mut JNIEnv<'_>, value: &JObject<'_>) -> Result<String, String> {
+pub(super) fn jstring_to_rust(env: &mut JNIEnv<'_>, value: &JObject<'_>) -> Result<String, String> {
     let s = env
         .get_string(<&JString>::from(value))
         .map_err(|e| format!("string decode: {e}"))?;

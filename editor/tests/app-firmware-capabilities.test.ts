@@ -286,6 +286,60 @@ describe("App screensaver settings", () => {
   });
 });
 
+describe("App footswitch shortcut settings", () => {
+  async function settings(shortcuts?: boolean) {
+    // Over USB, so the Settings page asks no hub for its logo or Wi-Fi.
+    localStorage.setItem("BOSUN_CONNECTION", JSON.stringify({ mode: "usb", host: "", port: "9876" }));
+    const previous = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation(async (command: string, args: unknown) => {
+      if (command === "auto_connect") { backendConnected = true; return "COM9"; }
+      if (command === "usb_update_status" || command === "bundled_update_manifest") return null;
+      return previous(command, args);
+    });
+    render(App);
+    await screen.findByTitle("Connected on COM9");
+    await message({
+      type: "DEVICE_INFO", fw: "0.8.8", device: "MIDI Captain", profile: "kemper",
+      current: { bank: 1, slot: 1 }, ...(shortcuts === undefined ? {} : { shortcuts }),
+    } as FirmwareMessage);
+    await fireEvent.click(screen.getByRole("button", { name: "Menu", exact: true }));
+    await fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Settings$/ }));
+    await message({ type: "GLOBAL", device: { shortcuts: { hold_seconds: 3, bluetooth_pairing: ["up", "down"], wifi_toggle: [] } } });
+    await screen.findByRole("button", { name: "Save settings" });
+  }
+
+  it("shows the shortcuts for firmware that reports DEVICE_INFO.shortcuts", async () => {
+    await settings(true);
+    expect(screen.getByRole("heading", { name: "Footswitch shortcuts" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Hold time (seconds)")).toHaveValue(3);
+    expect(screen.getByLabelText("Bluetooth pairing: first switch")).toHaveValue("up");
+    expect(screen.getByLabelText("Wi-Fi on/off: second switch")).toHaveValue("");
+    // Not a Raspberry Pi session: no Wi-Fi section.
+    expect(screen.queryByRole("heading", { name: "Raspberry Pi Wi-Fi" })).not.toBeInTheDocument();
+  });
+
+  it("hides them for older firmware", async () => {
+    await settings();
+    expect(screen.queryByRole("heading", { name: "Footswitch shortcuts" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Hold time (seconds)")).not.toBeInTheDocument();
+  });
+
+  it("takes an unsolicited shortcut EVENT without an error", async () => {
+    await settings(true);
+    await message({ type: "EVENT", id: null, event: "shortcut", shortcut: "wifi_toggle" } as unknown as FirmwareMessage);
+    expect(screen.queryByText(/firmware:/)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Footswitch shortcuts" })).toBeInTheDocument();
+  });
+
+  it("leaves HUB_WIFI refusals to the Wi-Fi section instead of a firmware error", async () => {
+    await settings(true);
+    await message({ type: "ERROR", id: "9", error: "unknown_type", of: "HUB_WIFI" });
+    expect(screen.queryByText(/firmware:/)).not.toBeInTheDocument();
+    await message({ type: "ERROR", id: "10", error: "storage_error", of: "PUT_GLOBAL" });
+    expect(screen.getByText(/firmware: storage_error/)).toBeInTheDocument();
+  });
+});
+
 describe("App install prompt", () => {
   const CIRCUITPY: DeviceState = { bootloader_drive: null, circuitpy_drive: "E:\\", usb_pedal_present: true };
   const BOOTLOADER: DeviceState = { bootloader_drive: "F:\\", circuitpy_drive: null, usb_pedal_present: false };

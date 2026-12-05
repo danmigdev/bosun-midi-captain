@@ -1,0 +1,23 @@
+[Unit]
+Description=Bosun Raspberry Pi Wi-Fi: hotspot, home Wi-Fi or off
+# Started by bosun-wifi.path. Root reads and removes the hub's request,
+# validates it again and switches wlan0 with fixed nmcli and systemctl
+# commands; a failed change restores the previous mode. Ethernet is never
+# touched. The result, without secrets, is in /var/lib/bosun-wifi/status.json.
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/bosun-wifi
+# status.json is world-readable; the run lock is root's.
+StateDirectory=bosun-wifi
+StateDirectoryMode=0755
+# The helper sets each file's mode itself (the hostapd configuration and
+# /etc/bosun/wifi.json stay 0600).
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+# A hotspot that does not start and is rolled back takes a few minutes; the
+# helper bounds every step, this is the backstop.
+TimeoutStartSec=10min

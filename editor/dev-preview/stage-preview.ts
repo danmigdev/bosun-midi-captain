@@ -7,12 +7,15 @@ import { mount } from "svelte";
 import StageView from "../src/components/StageView.svelte";
 import { CAPTAIN_10, KNOWN_HARDWARE, knownHardware } from "../src/lib/hardware";
 import type { Binding, BindingMode, PatchSummary } from "../src/lib/protocol";
+import { parseHubRadios } from "../src/lib/hub-radios";
 
 type Win = typeof window & {
   __stageInbox?: string[];
   __stageDoorbell?: () => void;
   __stagePreviewPatches?: PatchSummary[];
   __stagePreviewTitle?: string;
+  /** The Pi's radios as a hub frame has them: {bluetooth?, wifi?} (lib/hub-radios.ts). */
+  __stagePreviewRadios?: unknown;
 };
 
 function push(msg: unknown): Promise<void> {
@@ -25,6 +28,8 @@ function push(msg: unknown): Promise<void> {
 // `?model=mini6` previews another supported pedal (any lib/hardware.ts model
 // id); the default is the 10-switch Captain.
 const requestedModel = new URLSearchParams(location.search).get("model");
+// Status icons as on a Raspberry Pi; none by default, like the App over USB.
+const radios = parseHubRadios((window as Win).__stagePreviewRadios);
 const hardware = knownHardware(requestedModel) ?? CAPTAIN_10;
 if (requestedModel !== null && hardware.model !== requestedModel) {
   console.warn(`Unknown model "${requestedModel}", previewing ${hardware.model}`);
@@ -75,6 +80,8 @@ mount(StageView, {
     device: null,
     connected: true,
     patches: (window as Win).__stagePreviewPatches ?? [],
+    bluetooth: radios.bluetooth,
+    wifi: radios.wifi,
     onExit: () => {},
   },
 });

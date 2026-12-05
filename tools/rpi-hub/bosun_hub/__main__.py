@@ -22,6 +22,7 @@ import logging
 import signal
 from pathlib import Path
 
+from .bluetooth import DEFAULT_PAIRING_WINDOW
 from .server import run
 
 
@@ -50,8 +51,29 @@ def _parse_args() -> argparse.Namespace:
         help="writable directory for the custom startup logo; without it the "
         "hub reports the feature as unsupported",
     )
+    p.add_argument(
+        "--no-bluetooth",
+        dest="bluetooth",
+        action="store_false",
+        help="do not serve the editor protocol over Bluetooth",
+    )
+    p.add_argument(
+        "--bluetooth-pairing-window",
+        type=_pairing_window,
+        default=DEFAULT_PAIRING_WINDOW,
+        metavar="SECONDS",
+        help="how long new phones may pair after Bluetooth becomes ready; "
+        f"0 disables pairing (default {DEFAULT_PAIRING_WINDOW})",
+    )
     p.add_argument("-v", "--verbose", action="count", default=0)
     return p.parse_args()
+
+
+def _pairing_window(value: str) -> int:
+    seconds = int(value)
+    if not 0 <= seconds <= 3600:
+        raise argparse.ArgumentTypeError("use 0 to 3600 seconds")
+    return seconds
 
 
 def main() -> None:
@@ -79,6 +101,8 @@ async def _amain(args: argparse.Namespace) -> None:
             http_port=args.http_port,
             stage_dir=args.stage_dir,
             boot_logo_dir=args.boot_logo_dir,
+            bluetooth=args.bluetooth,
+            bluetooth_pairing_window=args.bluetooth_pairing_window,
         )
     )
     for sig in (signal.SIGINT, signal.SIGTERM):

@@ -44,7 +44,7 @@ MAX_MEMBERS, MAX_EXTRACTED = 4096, 64 * 1024 * 1024
 # What install.sh (and install-boot-splash.sh, which it reruns) replaces.
 SNAPSHOT = ("opt/bosun-hub", "etc/systemd/system/bosun-*", "etc/systemd/system/*.d/*bosun*",
             "etc/systemd/system/*.wants/bosun-*", "etc/udev/rules.d/*bosun*",
-            "usr/local/libexec/bosun-*", ALLOWED_SIGNERS)
+            "usr/local/libexec/bosun-*", "usr/local/share/bosun-*", ALLOWED_SIGNERS)
 SERVICES = ("bosun-hub.service", "bosun-kiosk.service", "bosun-midi.timer")
 CAPTAIN_ACTIVE = {"validating", "backing-up", "flashing", "rebooting", "verifying"}
 TERMINAL = {"done", "rolled-back", "error"}

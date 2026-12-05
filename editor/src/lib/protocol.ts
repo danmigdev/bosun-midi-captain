@@ -360,12 +360,20 @@ export type FirmwareMessage =
       backup?: string; release?: string; firmware_version?: string;
       sha256?: string; supported?: boolean; recovery_verified?: boolean; recovery_error?: string;
       kind?: string; version?: string | null }
-  // Hub release and Pi self-update support (hub 0.8.6+, see lib/unified-update.ts).
-  | { type: "HUB_INFO"; id?: string; version?: unknown; pi_update?: unknown }
+  // Hub release and Pi self-update support (hub 0.8.6+, see lib/unified-update.ts),
+  // and the Pi's radios for Stage's status icons (0.8.8+, see lib/hub-radios.ts).
+  | { type: "HUB_INFO"; id?: string; version?: unknown; pi_update?: unknown; bluetooth?: unknown; wifi?: unknown }
   // Raspberry Pi startup logo (hub-local, see lib/boot-logo.ts).
   | { type: "HUB_BOOT_LOGO"; id?: string; supported?: boolean; custom?: boolean;
       early?: "applied" | "pending" | "unavailable" | "error"; error?: string; png?: string;
       upload?: string; received?: number; size?: number }
+  // Raspberry Pi Wi-Fi (hub-local, see lib/pi-wifi.ts). An apply is answered
+  // twice under one id: phase "applying", then the final status. Never carries
+  // a password.
+  | { type: "HUB_WIFI"; id?: string; phase?: string; supported?: boolean; mode?: string;
+      hotspot?: { ssid?: string | null; country?: string | null } | null;
+      client?: { ssid?: string | null } | null;
+      connected?: boolean; busy?: boolean; error?: string | null }
   | { type: "DEVICE_INFO"; id?: string; fw: string; device: string; current: { bank: number; slot: number };
       profile?: string;
       /** Firmware 0.8+: the model's switch layout (see lib/hardware.ts parseHardware).
@@ -379,6 +387,8 @@ export type FirmwareMessage =
       boot_logo?: "custom" | "default";
       /** Firmware has the TFT screensaver (tft.screensaver_*, SCREENSAVER_START). */
       screensaver?: boolean;
+      /** Firmware has the footswitch shortcuts (device.json "shortcuts", see lib/shortcuts.ts). */
+      shortcuts?: boolean;
       /** Fast-path subset used by Stage. Optional for pre-fast-path firmware. */
       bank_count?: number;
       preset_navigation?: Record<string, unknown>;
@@ -428,19 +438,36 @@ export async function discoverHubs(hint?: string): Promise<DiscoveredHub[]> {
   return invoke<DiscoveredHub[]>("discover_hubs", { hint: hint ?? null });
 }
 
-// Keep the successful transport through disconnect/reboot. Network sessions
-// must return to their Raspberry instead of probing this computer's USB bus.
-let _tcpReconnectAddress: string | null = null;
+/** A device paired with this phone (Android). `bosun` marks the Raspberry Pi
+ * hubs that Android knows offer the Bosun Bluetooth service. */
+export type BluetoothDevice = { address: string; name: string; bosun: boolean };
+export async function listBluetoothDevices(): Promise<BluetoothDevice[]> {
+  return invoke<BluetoothDevice[]>("bt_list_devices");
+}
+export async function openBluetoothSettings(): Promise<void> {
+  await invoke("bt_open_settings");
+}
+
+// Keep the successful transport through disconnect/reboot. Hub sessions
+// (network or Bluetooth) must return to their Raspberry instead of probing
+// this device's USB bus.
+let _hubReconnect: { kind: "tcp" | "bt"; address: string } | null = null;
 export async function tcpConnect(addr: string): Promise<void> {
   await invoke("tcp_connect", { addr });
-  _tcpReconnectAddress = addr;
+  _hubReconnect = { kind: "tcp", address: addr };
+}
+/** Connects to the Raspberry Pi hub paired at `address` over Bluetooth. */
+export async function bluetoothConnect(address: string): Promise<void> {
+  await invoke("bt_connect", { address });
+  _hubReconnect = { kind: "bt", address };
 }
 
 export async function reconnectLast(): Promise<string> {
-  if (_tcpReconnectAddress !== null) {
-    const addr = _tcpReconnectAddress;
-    await tcpConnect(addr);
-    return `tcp://${addr}`;
+  if (_hubReconnect !== null) {
+    const { kind, address } = _hubReconnect;
+    if (kind === "bt") await bluetoothConnect(address);
+    else await tcpConnect(address);
+    return `${kind}://${address}`;
   }
   return autoConnect();
 }
@@ -464,11 +491,11 @@ export async function midiBridgeStatus(): Promise<BridgeStatus> {
 }
 export async function connect(port: string): Promise<void> {
   await invoke("connect", { port });
-  _tcpReconnectAddress = null;
+  _hubReconnect = null;
 }
 export async function autoConnect(): Promise<string> {
   const port = await invoke<string>("auto_connect");
-  _tcpReconnectAddress = null;
+  _hubReconnect = null;
   return port;
 }
 export async function disconnect(): Promise<void> {

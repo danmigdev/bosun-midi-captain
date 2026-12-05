@@ -1385,6 +1385,37 @@ describe("kiosk integration", () => {
     expect(below).not.toHaveBeenCalled();
   });
 
+  it("shows the Pi's Bluetooth and Wi-Fi from the hub's frames and drops them with the hub", async () => {
+    const { container } = mountKiosk();
+    await bringLinkUp();
+    answerBootstrap(1, 1);
+    await waitFor(() => expect(container.querySelector(".stage")).not.toBeNull());
+    expect(container.querySelector(".stage__radios")).toBeNull();
+
+    reply({ type: "HUB", link: "up", bluetooth: { pairing: 240, clients: 0 },
+      wifi: { mode: "hotspot", ssid: "Bosun-RPi3" } });
+    await waitFor(() => expect(screen.getByRole("img", { name: "Bluetooth on, pairing open 4 min" })).toBeInTheDocument());
+    expect(screen.getByRole("img", { name: "Hotspot Bosun-RPi3" })).toHaveAttribute("data-radio", "hotspot");
+    expect(container.querySelector(".stage__radio-badge")?.textContent).toBe("4m");
+    // These are status icons, not controls.
+    expect(container.querySelectorAll(".stage__radios [tabindex], .stage__radios button")).toHaveLength(0);
+
+    // A phone connects over Bluetooth while the Captain is away: still shown.
+    reply({ type: "HUB", link: "down", bluetooth: { pairing: 0, clients: 1 },
+      wifi: { mode: "hotspot", ssid: "Bosun-RPi3" } });
+    await waitFor(() => expect(screen.getByRole("img", { name: "Bluetooth on, 1 app connected" }))
+      .toHaveClass("stage__radio--active"));
+    expect(container.querySelector(".stage__radio-badge")).toBeNull();
+
+    reply({ type: "HUB", link: "up", wifi: { mode: "client", ssid: "HomeNet" } });
+    await waitFor(() => expect(screen.getByRole("img", { name: "Wi-Fi HomeNet" })).toBeInTheDocument());
+    expect(screen.queryByRole("img", { name: /Bluetooth/ })).toBeNull();
+
+    // Without the hub nothing is known about the Pi's radios.
+    sock().close();
+    await waitFor(() => expect(container.querySelector(".stage__radios")).toBeNull());
+  });
+
   it("never requests the heavy manifest at all", async () => {
     // On the RP2040 the manifest streams as a background generator for
     // ~7 s and a GET_PATCH mid-stream (every rig change) can wedge it,

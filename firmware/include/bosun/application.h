@@ -3,6 +3,7 @@
 #include "bosun/display.h"
 #include "bosun/protocol.h"
 #include "bosun/expression_presence.h"
+#include "bosun/shortcuts.h"
 
 #define BOSUN_APPLICATION_MIDI_BYTES 2048u
 #define BOSUN_APPLICATION_IO_BYTES 256u
@@ -22,9 +23,16 @@ typedef struct {
     bosun_display_t display;
     bosun_expression_presence_t expression_presence;
     uint16_t expression_raw[2];
-    /* Logical switches held through an update lock or pressed to wake the
-     * screensaver, and the previous logical sample. */
-    uint16_t switches_ignored, switches_down;
+    /* Logical switches held through an update lock, pressed to wake the
+     * screensaver or taken by a shortcut; the previous logical sample; the
+     * debounced presses at the last look. */
+    uint16_t switches_ignored, switches_down, switches_debounced;
+    /* Shortcut switch masks (0 off) and hold time, read on each configuration
+     * revision; the logical sample the hold time runs for and its start. A
+     * spent hold (fired, or met by the update lock) waits for a new sample. */
+    uint16_t shortcut_switches[BOSUN_SHORTCUT_COUNT], shortcut_held;
+    uint32_t shortcut_hold_ms, shortcut_ms, shortcut_revision;
+    bool shortcut_spent;
     bosun_application_midi_queue_t midi[2];
     uint8_t input[BOSUN_APPLICATION_IO_BYTES];
     size_t input_offset, input_length;
@@ -54,7 +62,10 @@ typedef struct {
  * host request. Never during the update lock, which ends it, or a logo.
  * Expression pedals are not activity, nor is MIDI that leaves the view as it
  * was. The press that wakes it is swallowed whole and stays ignored until
- * released. */
+ * released. Holding exactly the two switches of a shortcut for its hold time
+ * fires it once per hold, outside the update lock: their gestures are
+ * cancelled, both stay ignored until released, and a host session gets EVENT
+ * shortcut while without one the TFT shows "Not connected" for 2 s. */
 bool bosun_application_init(bosun_application_t *app, const char *host_root);
 void bosun_application_tick(bosun_application_t *app);
 /* Whole-packet admission to every currently connected output; false admits

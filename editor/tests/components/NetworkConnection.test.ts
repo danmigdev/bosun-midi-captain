@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import NetworkConnection from "../../src/components/NetworkConnection.svelte";
-import type { DiscoveredHub } from "../../src/lib/protocol";
+import type { BluetoothDevice, DiscoveredHub } from "../../src/lib/protocol";
 
-const { discoverHubs } = vi.hoisted(() => ({ discoverHubs: vi.fn() }));
-vi.mock("../../src/lib/protocol", () => ({ discoverHubs }));
+const { discoverHubs, listBluetoothDevices, openBluetoothSettings } = vi.hoisted(() => ({
+  discoverHubs: vi.fn(), listBluetoothDevices: vi.fn(), openBluetoothSettings: vi.fn(),
+}));
+vi.mock("../../src/lib/protocol", () => ({ discoverHubs, listBluetoothDevices, openBluetoothSettings }));
 
 const studio = { name: "Studio Raspberry Pi", host: "192.168.1.72", tcp_port: 9876 };
 const stage = { name: "Stage Raspberry Pi", host: "192.168.1.73", tcp_port: 9000 };
@@ -18,7 +20,12 @@ function deferred<T>() {
 
 beforeEach(() => {
   discoverHubs.mockReset().mockResolvedValue([]);
+  listBluetoothDevices.mockReset().mockResolvedValue([]);
+  openBluetoothSettings.mockReset().mockResolvedValue(undefined);
 });
+
+const piHub: BluetoothDevice = { address: "B8:27:EB:00:00:01", name: "bosun", bosun: true };
+const headphones: BluetoothDevice = { address: "11:22:33:44:55:66", name: "Headphones", bosun: false };
 
 describe("NetworkConnection", () => {
   it("keeps USB as the default and discovers once on each visit to network mode", async () => {
@@ -146,5 +153,92 @@ describe("NetworkConnection", () => {
     pending.resolve([studio]);
     await screen.findByRole("button", { name: "Stage Raspberry Pi 192.168.1.73:9000" });
     expect(screen.queryByText("Studio Raspberry Pi")).not.toBeInTheDocument();
+  });
+});
+
+describe("NetworkConnection over Bluetooth", () => {
+  it("offers Bluetooth only where the app supports it", async () => {
+    render(NetworkConnection);
+    expect(screen.queryByRole("button", { name: "Raspberry Pi (Bluetooth)" })).not.toBeInTheDocument();
+    cleanup();
+    render(NetworkConnection, { bluetooth: true });
+    expect(screen.getByRole("button", { name: "Raspberry Pi (Bluetooth)" })).toHaveAttribute("aria-pressed", "false");
+    expect(listBluetoothDevices).not.toHaveBeenCalled();
+  });
+
+  it("lists paired devices once per visit and selects one without connecting", async () => {
+    listBluetoothDevices.mockResolvedValue([piHub, headphones]);
+    const view = render(NetworkConnection, { bluetooth: true });
+    await fireEvent.click(screen.getByRole("button", { name: "Raspberry Pi (Bluetooth)" }));
+    const pi = await screen.findByRole("button", { name: "bosun Bosun hub" });
+    expect(screen.getByRole("button", { name: "Headphones 11:22:33:44:55:66" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Select the Raspberry Pi, then connect.");
+    await fireEvent.click(pi);
+    expect(pi).toHaveAttribute("aria-pressed", "true");
+    expect(listBluetoothDevices).toHaveBeenCalledOnce();
+    expect(discoverHubs).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Raspberry Pi (network)" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Raspberry Pi (Bluetooth)" }));
+    await waitFor(() => expect(listBluetoothDevices).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "bosun Bosun hub" })).toHaveAttribute("aria-pressed", "true");
+    view.unmount();
+  });
+
+  it("binds the chosen device's address and name", async () => {
+    listBluetoothDevices.mockResolvedValue([headphones, piHub]);
+    const chosen = { address: "", name: "" };
+    render(NetworkConnection, {
+      mode: "bluetooth", bluetooth: true,
+      get btAddress() { return chosen.address; }, set btAddress(value: string) { chosen.address = value; },
+      get btName() { return chosen.name; }, set btName(value: string) { chosen.name = value; },
+    });
+    await fireEvent.click(await screen.findByRole("button", { name: "bosun Bosun hub" }));
+    expect(chosen).toEqual({ address: piHub.address, name: "bosun" });
+  });
+
+  it("shows the native message for a failure, then lists after Refresh", async () => {
+    listBluetoothDevices.mockRejectedValueOnce("Turn on Bluetooth, then try again.");
+    render(NetworkConnection, { mode: "bluetooth", bluetooth: true });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Turn on Bluetooth, then try again."));
+    expect(screen.getByRole("status")).not.toHaveTextContent("Error");
+    listBluetoothDevices.mockResolvedValue([piHub]);
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByRole("button", { name: "bosun Bosun hub" });
+    expect(screen.getByRole("status")).not.toHaveTextContent("Turn on Bluetooth");
+  });
+
+  it("guides pairing when nothing is paired, and opens Bluetooth settings", async () => {
+    render(NetworkConnection, { mode: "bluetooth", bluetooth: true });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("No paired devices"));
+    await fireEvent.click(screen.getByRole("button", { name: "Bluetooth settings" }));
+    expect(openBluetoothSettings).toHaveBeenCalledOnce();
+  });
+
+  it("lists again when the app returns from Android's settings", async () => {
+    render(NetworkConnection, { mode: "bluetooth", bluetooth: true });
+    await waitFor(() => expect(listBluetoothDevices).toHaveBeenCalledOnce());
+    listBluetoothDevices.mockResolvedValue([piHub]);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await screen.findByRole("button", { name: "bosun Bosun hub" });
+    expect(listBluetoothDevices).toHaveBeenCalledTimes(2);
+  });
+
+  it("says when the saved Raspberry Pi is no longer paired", async () => {
+    listBluetoothDevices.mockResolvedValue([headphones]);
+    render(NetworkConnection, { mode: "bluetooth", bluetooth: true, btAddress: piHub.address, btName: "bosun" });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("bosun is no longer paired"));
+  });
+
+  it("does not list while connecting, and disables the device list", async () => {
+    listBluetoothDevices.mockResolvedValue([piHub]);
+    const view = render(NetworkConnection, { mode: "bluetooth", bluetooth: true, busy: true });
+    expect(listBluetoothDevices).not.toHaveBeenCalled();
+    await view.rerender({ busy: false });
+    const pi = await screen.findByRole("button", { name: "bosun Bosun hub" });
+    await view.rerender({ busy: true });
+    expect(pi).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Bluetooth settings" })).toBeDisabled();
   });
 });

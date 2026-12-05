@@ -603,6 +603,74 @@ static void screensaver_effects(void) {
     renders(23, 3000); half_box_at(display.saver_x, display.saver_y);
     half_rows = false;
 }
+static void notice_screen(void) {
+    static const char pairing[] = "Pairing open 5 min";
+    boot("{\"tft\":{\"boot_logo_seconds\":0,\"brightness\":80}}");
+    assert(frame(0) == BOSUN_DISPLAY_OK); layout_is("Clean");
+    /* The logo frame with the text for the version, held after the frame
+     * completes; configuration changes never end it. */
+    bosun_display_notice(&display, pairing, 4000);
+    assert(bosun_display_logo_active(&display));
+    assert(frame(10) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, pairing);
+    ++config.revision; ++config.patch_revision;
+    holds_until(10, 4010); layout_is("Clean");
+    assert(!display.notice[0] && !bosun_display_logo_active(&display));
+    /* Twenty characters fill the line; longer text is cut to them. */
+    bosun_display_notice(&display, "12345678901234567890xyz", 1000);
+    assert(frame(5000) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, "12345678901234567890");
+    assert(display.labels[0].x == 0 && display.labels[0].width == 240);
+    /* A new notice restarts the frame and its hold. */
+    bosun_display_notice(&display, "Wi-Fi on", 3000);
+    assert(frame(5500) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, "Wi-Fi on");
+    holds_until(5500, 8500); layout_is("Clean");
+    /* Skip (a switch press) ends it; the next logo shows the version again. */
+    bosun_display_notice(&display, "Wi-Fi off", 3000);
+    assert(frame(9000) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, "Wi-Fi off");
+    bosun_display_skip_logo(&display);
+    assert(frame(9001) == BOSUN_DISPLAY_OK); layout_is("Clean");
+    assert(!display.notice[0] && !bosun_display_logo_active(&display));
+    bosun_display_logo(&display, 3000);
+    assert(frame(9002) == BOSUN_DISPLAY_OK); logo_frame_is(builtin);
+    /* A notice replaces a preview, a preview a notice; no time ends it at once. */
+    bosun_display_notice(&display, "No Bluetooth", 3000);
+    assert(frame(9003) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, "No Bluetooth");
+    bosun_display_logo(&display, 3000);
+    assert(frame(9004) == BOSUN_DISPLAY_OK); logo_frame_is(builtin);
+    bosun_display_notice(&display, "Wi-Fi error", 3000);
+    bosun_display_notice(&display, "Gone", 0);
+    assert(frame(9005) == BOSUN_DISPLAY_OK); layout_is("Clean"); assert(!display.notice[0]);
+    /* The Updating frame takes it over; unlocking returns the layout. */
+    bosun_display_notice(&display, "Wi-Fi busy", 3000);
+    assert(frame(9100) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, "Wi-Fi busy");
+    bosun_display_updating(&display, true);
+    assert(frame(9200) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, "Updating");
+    no_writes_until(9200, 20000);
+    bosun_display_updating(&display, false);
+    assert(frame(20001) == BOSUN_DISPLAY_OK); layout_is("Clean");
+    no_writes_until(20002, 30000);
+    /* Over the screensaver, even in Drift's dark phase: the configured
+     * backlight for the notice, then the screensaver again from a cleared
+     * panel while the application still selects it. */
+    half_rows = true; make_half(builtin);
+    bosun_display_screensaver(&display, BOSUN_SCREENSAVER_DRIFT);
+    renders(60, 30000); assert(brightness == 0);
+    bosun_display_notice(&display, "Not connected", 2000);
+    bosun_display_screensaver(&display, BOSUN_SCREENSAVER_DRIFT);
+    assert(frame(30001) == BOSUN_DISPLAY_OK && brightness == 204);
+    logo_frame_with(builtin, "Not connected");
+    uint32_t before = writes;
+    renders(5, 32000); assert(writes == before && bosun_display_logo_active(&display));
+    renders(30, 32001); assert(black() && brightness == 0 && !bosun_display_logo_active(&display));
+    renders(26, 32001); half_box_at(display.saver_x, display.saver_y); /* After one failed custom read. */
+    bosun_display_screensaver(&display, BOSUN_SCREENSAVER_OFF);
+    half_rows = false;
+    assert(frame(40000) == BOSUN_DISPLAY_OK); layout_is("Clean");
+    /* Before the first render it replaces the startup logo. */
+    boot("{}");
+    bosun_display_notice(&display, "Early", 1000);
+    assert(frame(0) == BOSUN_DISPLAY_OK); logo_frame_with(builtin, "Early");
+    holds_until(0, 1000); layout_is("Clean");
+}
 static void screensaver_custom_logo(void) {
     make_custom();
     assert(bosun_store_mkdir(BOSUN_BOOT_LOGO_DIR) == BOSUN_STORE_OK);
@@ -644,11 +712,12 @@ int main(void) {
     screensaver_settings();
     screensaver_effects();
     screensaver_custom_logo();
+    notice_screen();
     custom_logo_rows_and_fallback();
     assert(bosun_store_mount(root) && bosun_store_format() == BOSUN_STORE_OK && rmdir(root) == 0);
     printf("display snapshots, geometry, color, expression text, UTF-8, scrolling, tuner, startup logo "
            "(built-in %u runs, custom rows, fallback, hold/skip/preview), Updating screen, screensaver "
-           "(bounce, breathe, drift, custom logo): PASS (%zu bytes)\n",
+           "(bounce, breathe, drift, custom logo), notice: PASS (%zu bytes)\n",
            (unsigned)BOOT_LOGO_RUNS, sizeof display);
     return 0;
 }

@@ -1,6 +1,8 @@
 #ifndef BOSUN_PROTOCOL_H
 #define BOSUN_PROTOCOL_H
+#include "bosun/display.h"
 #include "bosun/runtime.h"
+#include "bosun/shortcuts.h"
 
 #define BOSUN_FIRMWARE_VERSION "0.8.7"
 #define BOSUN_PROTOCOL_RX_BYTES 26624u
@@ -32,6 +34,10 @@
  * morph, logo, hardware, MIDI monitor) sets activity, and so does
  * SCREENSAVER_STOP (always ACK, nothing else); reads, PING, UPDATE_LOCK,
  * GET_SCREENSAVER and SCREENSAVER_START never do.
+ * SHOW_NOTICE {text: 1..20 printable ASCII, seconds?: 1..10, default 3} sets
+ * notice and notice_seconds for the application; update_lock while locked,
+ * never activity. A shortcut bit set by the application while connected goes
+ * out once as EVENT shortcut {shortcut}; a session reset drops pending ones.
  * No protocol operation formats flash or installs firmware. */
 typedef struct {
     bosun_runtime_t *runtime;
@@ -64,6 +70,9 @@ typedef struct {
     uint8_t update_lock_seconds; /* Lease from update_lock_ms; 0 is unlocked. */
     uint8_t screensaver_start; /* Requested effect (1..4); the consumer clears it. */
     uint8_t screensaver, screensaver_sent; /* Shown effect (0 inactive), last announced. */
+    uint8_t shortcuts; /* Fired shortcuts to announce, a bit per bosun_shortcut_t. */
+    uint8_t notice_seconds; /* SHOW_NOTICE duration with notice; the consumer clears it. */
+    char notice[BOSUN_DISPLAY_NOTICE_CHARS + 1];
 } bosun_protocol_t;
 
 void bosun_protocol_init(bosun_protocol_t *protocol, bosun_runtime_t *runtime);

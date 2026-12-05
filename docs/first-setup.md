@@ -21,7 +21,7 @@ of the host/display choices.
 | Captain + computer + Kemper | Bosun Desktop | Computer | Computer and Bosun |
 | Captain + Pi 3 + Kemper | Raspberry Pi | Optional app/browser over the network | Pi |
 | Pi 3 + HDMI display | Raspberry Pi | HDMI screen, starts automatically | Pi and display |
-| Pi + Android over Wi-Fi | Raspberry Pi | Phone/tablet over Wi-Fi | Pi; phone can disconnect |
+| Pi + Android over Wi-Fi or Bluetooth | Raspberry Pi | Phone/tablet over Wi-Fi or Bluetooth | Pi; phone can disconnect |
 
 ### Direct to Player
 
@@ -115,13 +115,31 @@ For Android or Desktop bridging USB MIDI, check **Bridge ON** and leave Bosun ru
 
 **Can the Captain connect to two USB hosts at once?** No. Choose the Kemper, Android, computer or Pi as its host. A splitter cannot share the Captain's USB-B data connection. Access a Pi-connected Captain through the Pi network connection.
 
-**Is Internet required on stage?** No, after setup. Network access requires a local network or the separately configured Pi hotspot; it does not require Internet.
+**Is Internet required on stage?** No, after setup. Editing through the Pi requires a local network, the separately configured Pi hotspot, or Android paired with the Pi over Bluetooth; none of them requires Internet.
 
 **Where is my factory backup?** The installer displays its path and a **Show backup** button. Retain it. If writing was interrupted, reopen Desktop, reconnect the same Captain to the same USB port in BOOTSEL and choose **Restore backup**. The worker verifies the full restored flash; factory firmware does not report its startup status to Bosun.
 
 **The Captain is missing.** Check the cable supports data, close other serial apps and use a direct computer USB connection for installation. Follow the wizard's BOOTSEL instructions if needed. Disconnect unrelated RP2040 boards during installation.
 
 **The Pi is missing.** Keep Desktop or Android on the same LAN as the Pi and choose **Raspberry Pi (network) → Find Raspberry Pi → Connect**. If discovery fails, enter the Pi's hostname/IP and port **9876** manually. With the [configured Pi hotspot](../tools/rpi-hub/hotspot/README.md), join its Wi-Fi and use **10.42.0.1**, unless you changed the default address. Keep that Wi-Fi connection if the device reports no internet. The Captain stays connected to the Pi by USB.
+
+**Can Android reach the Pi without Wi-Fi?** Yes, over Bluetooth, on a Pi with
+Bluetooth (Pi 3, 4, 5 or Zero 2 W). For five minutes after the Pi starts, it
+accepts new pairings; the **Bluetooth pairing** footswitch shortcut, if you set
+one in **Settings → Footswitch shortcuts**, opens those five minutes again.
+Pair the Pi in Android's **Bluetooth settings** (it appears under its hostname,
+such as **bosun**), then choose **Raspberry Pi (Bluetooth)** in Bosun, select
+the Pi and **Connect**. Android 12 and later ask to allow **Nearby devices**
+first. Later connections need no pairing. See
+[Bluetooth for Android](../tools/rpi-hub/README.md#connect-android-over-bluetooth)
+for re-pairing and troubleshooting.
+
+**Can I change the Pi's Wi-Fi from the app?** Yes. Connected to the Pi, open
+**Settings → Raspberry Pi Wi-Fi** and choose **Hotspot** (the Pi's own
+network), **Home Wi-Fi** (join an existing network) or **Off**. If the change
+fails, the Pi returns to its previous Wi-Fi. The **Wi-Fi on/off** footswitch
+shortcut turns the Pi's Wi-Fi off and back on without the app. Ethernet and
+Bluetooth are not affected by either.
 
 **Stage opens but does not follow the Kemper.** Check the chosen wiring diagram, the correct Kemper profile and MIDI channel. With a USB host, check the bridge; with DIN, check both cables and avoid a duplicate USB MIDI route. Seeing the page alone does not verify the MIDI connection.
 

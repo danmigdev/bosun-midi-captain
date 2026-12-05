@@ -17,6 +17,14 @@ void bosun_switch_reset(bosun_switch_fsm *s) {
     s->tap_pending_until_ms = 0;
 }
 
+void bosun_switch_cancel(bosun_switch_fsm *s) {
+    if (!s) return;
+    /* Marks the long press consumed: release() then sends no short press. The
+     * next press edge starts a fresh gesture either way. */
+    s->fired_long_press = true;
+    s->tap_pending = false;
+}
+
 static uint8_t toggle(const bosun_switch_fsm *s) {
     return s->latched_on ? BOSUN_TRIGGER_TOGGLE_ON : BOSUN_TRIGGER_TOGGLE_OFF;
 }

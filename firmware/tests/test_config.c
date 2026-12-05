@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "bosun/config.h"
+#include "bosun/shortcuts.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,11 +238,74 @@ static void test_retired_display_keys(void) {
     assert(bosun_config_put_device(&config, NULL, old, strlen(old)) == BOSUN_STORE_OK && !strcmp(config.device, old));
 }
 
+static void shortcuts_are(const char *device, uint32_t hold_ms, uint16_t bluetooth, uint16_t wifi) {
+    assert(bosun_config_put_device(&config, NULL, device, strlen(device)) == BOSUN_STORE_OK);
+    uint16_t found[2];
+    for (unsigned i = 0; i < 2; ++i)
+        found[i] = bosun_shortcut_switches(&config, &bosun_hardware_captain10, i);
+    if (bosun_shortcut_hold_ms(&config) != hold_ms || found[0] != bluetooth || found[1] != wifi)
+        fprintf(stderr, "%s: hold %lu, switches %#x %#x\n", device,
+                (unsigned long)bosun_shortcut_hold_ms(&config), (unsigned)found[0], (unsigned)found[1]);
+    assert(bosun_shortcut_hold_ms(&config) == hold_ms && found[0] == bluetooth && found[1] == wifi);
+}
+static void test_shortcut_settings(void) {
+    fixture();
+    /* New profiles start with both shortcuts off. */
+    assert(strstr(bosun_default_device, ",\"shortcuts\":{\"hold_seconds\":2,\"bluetooth_pairing\":[],\"wifi_toggle\":[]}"));
+    assert(!strcmp(config.device, bosun_default_device));
+    assert(bosun_shortcut_hold_ms(&config) == 2000);
+    for (unsigned i = 0; i < BOSUN_SHORTCUT_COUNT; ++i)
+        assert(!bosun_shortcut_switches(&config, &bosun_hardware_captain10, i));
+    assert(!strcmp(bosun_shortcut_name(0), "bluetooth_pairing") && !strcmp(bosun_shortcut_name(1), "wifi_toggle"));
+    assert(!bosun_shortcut_name(2) && !bosun_shortcut_switches(&config, &bosun_hardware_captain10, 2));
+    shortcuts_are("{}", 2000, 0, 0);
+    shortcuts_are("{\"shortcuts\":[]}", 2000, 0, 0);
+    shortcuts_are("{\"shortcuts\":{\"hold_seconds\":1,\"bluetooth_pairing\":[\"1\",\"2\"],\"wifi_toggle\":[\"A\",\"down\"]}}",
+                  1000, 0x003, 0x220);
+    shortcuts_are("{\"shortcuts\":{\"hold_seconds\":10,\"bluetooth_pairing\":[\"D\",\"up\"],\"wifi_toggle\":[]}}",
+                  10000, 0x110, 0);
+    /* hold_seconds outside 1..10 or not an integer reads as 2. */
+    static const char *const holds[] = {"0", "11", "-1", "1.5", "\"3\"", "true", "null", "[]", "99999999999"};
+    char device[256];
+    for (unsigned i = 0; i < sizeof holds / sizeof *holds; ++i) {
+        snprintf(device, sizeof device, "{\"shortcuts\":{\"hold_seconds\":%s,\"wifi_toggle\":[\"3\",\"4\"]}}", holds[i]);
+        shortcuts_are(device, 2000, 0, 0x00c);
+    }
+    /* Anything but two distinct switch names of the model is off. */
+    static const char *const pairs[] = {
+        "[]", "[\"1\"]", "[\"1\",\"1\"]", "[\"1\",\"2\",\"3\"]", "[\"1\",2]", "[\"1\",\"E\"]", "[\"1\",\"UP\"]",
+        "[\"1\",\"\"]", "[\"1\",null]", "[[\"1\"],\"2\"]", "\"1,2\"", "{\"1\":\"2\"}", "null", "true", "12",
+        "[\"1\",\"down \"]", "[\"1\",\"2\\u0000\"]"
+    };
+    for (unsigned i = 0; i < sizeof pairs / sizeof *pairs; ++i) {
+        snprintf(device, sizeof device, "{\"shortcuts\":{\"bluetooth_pairing\":%s,\"wifi_toggle\":[\"B\",\"C\"]}}", pairs[i]);
+        shortcuts_are(device, 2000, 0, 0x0c0);
+        snprintf(device, sizeof device, "{\"shortcuts\":{\"bluetooth_pairing\":[\"B\",\"C\"],\"wifi_toggle\":%s}}", pairs[i]);
+        shortcuts_are(device, 2000, 0x0c0, 0);
+    }
+    shortcuts_are("{\"shortcuts\":{\"bluetooth_pairing\":[\"\\u0031\",\"2\"]}}", 2000, 0x003, 0);
+    /* The same pair twice, in any order, is Bluetooth pairing only; an
+     * invalid first one leaves the pair to Wi-Fi. Pairs may share a switch. */
+    shortcuts_are("{\"shortcuts\":{\"bluetooth_pairing\":[\"1\",\"2\"],\"wifi_toggle\":[\"2\",\"1\"]}}", 2000, 0x003, 0);
+    shortcuts_are("{\"shortcuts\":{\"bluetooth_pairing\":[\"1\",\"2\"],\"wifi_toggle\":[\"1\",\"2\"]}}", 2000, 0x003, 0);
+    shortcuts_are("{\"shortcuts\":{\"bluetooth_pairing\":[\"1\",\"1\"],\"wifi_toggle\":[\"1\",\"2\"]}}", 2000, 0, 0x003);
+    shortcuts_are("{\"shortcuts\":{\"bluetooth_pairing\":[\"1\",\"2\"],\"wifi_toggle\":[\"2\",\"3\"]}}", 2000, 0x003, 0x006);
+    /* Names follow the running model: the Mini 6 has 1 2 3 A B C. */
+    const char mini[] = "{\"shortcuts\":{\"bluetooth_pairing\":[\"A\",\"C\"],\"wifi_toggle\":[\"4\",\"1\"]}}";
+    assert(bosun_config_put_device(&config, NULL, mini, sizeof mini - 1) == BOSUN_STORE_OK);
+    assert(bosun_shortcut_switches(&config, &bosun_hardware_mini6, 0) == 0x028);
+    assert(bosun_shortcut_switches(&config, &bosun_hardware_mini6, 1) == 0);
+    assert(bosun_shortcut_switches(&config, &bosun_hardware_captain10, 0) == 0x0a0);
+    assert(bosun_shortcut_switches(&config, &bosun_hardware_captain10, 1) == 0x009);
+    assert(bosun_shortcut_switches(&config, NULL, 1) == 0x009); /* NULL is the 10-switch model. */
+}
+
 int main(void) {
     char root[] = "/tmp/bosun-config-XXXXXX";
     assert(mkdtemp(root) && bosun_store_mount(root));
     test_profiles(); test_drafts_and_save(); test_checked_select_and_binding(); test_inventory_and_autosave();
     test_profile_bank_layout(); test_navigation_bank_limit(); test_retired_display_keys();
+    test_shortcut_settings();
     assert(bosun_store_format() == BOSUN_STORE_OK && rmdir(root) == 0);
     puts("Config: profiles, activation rollback, persisted/draft isolation and reboot recovery, checked selection, binding preservation, save/discard/failed writes, inventory and autosave rollover passed");
     return 0;

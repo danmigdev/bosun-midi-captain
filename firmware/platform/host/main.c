@@ -18,6 +18,10 @@
 static bosun_application_t application;
 static int listener = -1, client = -1;
 static int midi_listener = -1, midi_client = -1;
+static int switch_listener = -1, switch_client = -1;
+static uint16_t switch_mask;
+static char switch_line[8];
+static size_t switch_length;
 static bool midi_disconnect_pending;
 static size_t io_chunk = BOSUN_APPLICATION_IO_BYTES;
 static volatile sig_atomic_t stopping;
@@ -140,7 +144,7 @@ size_t bosun_board_midi_write(bosun_midi_port_t port, const uint8_t *data, size_
     return length;
 }
 uint32_t bosun_board_midi_rx_dropped(void) { return 0; }
-uint16_t bosun_board_switches(void) { return 0; }
+uint16_t bosun_board_switches(void) { return switch_mask; }
 uint16_t bosun_board_expression_read(uint8_t jack) { (void)jack; return 0; }
 bool bosun_board_expression_charge(uint8_t jack, bool high) { (void)jack; (void)high; return false; }
 bool bosun_board_expression_release(uint8_t jack) { return jack == 1 || jack == 2; }
@@ -184,14 +188,55 @@ static bool number(const char *text, unsigned maximum, unsigned *output) {
     *output = (unsigned)value; return true;
 }
 static void usage(const char *program) {
-    fprintf(stderr, "Usage: %s --root EXISTING_DIRECTORY [--port 9877] [--io-chunk 256] [--midi-log FILE] [--midi-port PORT]\n"
-        "Loopback-only experimental emulator. No serial/MIDI hardware. Never formats storage.\n", program);
+    fprintf(stderr, "Usage: %s --root EXISTING_DIRECTORY [--port 9877] [--io-chunk 256] [--midi-log FILE] [--midi-port PORT]"
+        " [--switch-port PORT]\n"
+        "Loopback-only experimental emulator. No serial/MIDI hardware. Never formats storage.\n"
+        "A --switch-port client sends lines of a decimal board switch mask (bits 1,2,3,4,up,A,B,C,D,down);\n"
+        "each holds those switches until the next line, and closing the connection lets them go.\n", program);
+}
+/* One client at a time; a malformed line is ignored. */
+static void poll_switches(void) {
+    if (switch_listener < 0) return;
+    if (switch_client < 0) {
+        int peer = accept(switch_listener, NULL, NULL);
+        if (peer >= 0 && !nonblocking(peer)) close(peer);
+        else if (peer >= 0) { switch_client = peer; switch_length = 0; }
+        return;
+    }
+    char bytes[64];
+    ssize_t count = recv(switch_client, bytes, sizeof bytes, 0);
+    if (count == 0 || (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        close(switch_client); switch_client = -1; switch_mask = 0;
+        return;
+    }
+    for (ssize_t i = 0; i < count; ++i) {
+        if (bytes[i] != '\n') {
+            if (switch_length < sizeof switch_line - 1) switch_line[switch_length++] = bytes[i];
+            continue;
+        }
+        switch_line[switch_length] = 0; switch_length = 0;
+        unsigned mask;
+        if (number(switch_line, (1u << BOSUN_SWITCH_COUNT) - 1u, &mask)) switch_mask = (uint16_t)mask;
+    }
+}
+static int loopback_listener(const struct sockaddr_in *base, unsigned port, unsigned *bound) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address = *base;
+    socklen_t length = sizeof address;
+    address.sin_port = htons((uint16_t)port);
+    if (fd < 0 || bind(fd, (struct sockaddr *)&address, sizeof address) || listen(fd, 4) ||
+        !nonblocking(fd) || getsockname(fd, (struct sockaddr *)&address, &length)) {
+        if (fd >= 0) close(fd);
+        return -1;
+    }
+    *bound = ntohs(address.sin_port);
+    return fd;
 }
 
 int main(int argc, char **argv) {
     const char *root = NULL, *log_path = NULL;
-    unsigned port = 9877, midi_port = 0;
-    bool midi_enabled = false;
+    unsigned port = 9877, midi_port = 0, switch_port = 0;
+    bool midi_enabled = false, switches_enabled = false;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--help")) { usage(argv[0]); return 0; }
         if (i + 1 >= argc) { usage(argv[0]); return 2; }
@@ -202,6 +247,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--midi-port")) {
             if (!number(argv[++i], 65535, &midi_port)) { usage(argv[0]); return 2; }
             midi_enabled = true;
+        } else if (!strcmp(argv[i], "--switch-port")) {
+            if (!number(argv[++i], 65535, &switch_port)) { usage(argv[0]); return 2; }
+            switches_enabled = true;
         } else if (!strcmp(argv[i], "--io-chunk")) {
             unsigned chunk;
             if (!number(argv[++i], BOSUN_APPLICATION_IO_BYTES, &chunk) || !chunk) { usage(argv[0]); return 2; }
@@ -235,27 +283,23 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Emulator initialization failed\n");
         close(listener); if (midi_log) fclose(midi_log); return 1;
     }
-    if (midi_enabled) {
-        midi_listener = socket(AF_INET, SOCK_STREAM, 0);
-        struct sockaddr_in midi_address = address;
-        midi_address.sin_port = htons((uint16_t)midi_port);
-        if (midi_listener < 0 || bind(midi_listener, (struct sockaddr *)&midi_address, sizeof midi_address) ||
-            listen(midi_listener, 4) || !nonblocking(midi_listener) ||
-            getsockname(midi_listener, (struct sockaddr *)&midi_address, &address_length)) {
-            perror("listen MIDI loopback");
-            if (midi_listener >= 0) close(midi_listener);
-            close(listener); if (midi_log) fclose(midi_log); return 1;
-        }
-        midi_port = ntohs(midi_address.sin_port);
+    if ((midi_enabled && (midi_listener = loopback_listener(&address, midi_port, &midi_port)) < 0) ||
+        (switches_enabled && (switch_listener = loopback_listener(&address, switch_port, &switch_port)) < 0)) {
+        perror(midi_enabled && midi_listener < 0 ? "listen MIDI loopback" : "listen switch loopback");
+        if (midi_listener >= 0) close(midi_listener);
+        close(listener); if (midi_log) fclose(midi_log); return 1;
     }
     printf("READY tcp://127.0.0.1:%u storage=%s\n", ntohs(address.sin_port),
            bosun_store_ready() ? "ready" : "unavailable"); fflush(stdout);
     if (midi_enabled) { printf("MIDI tcp://127.0.0.1:%u port=USB\n", midi_port); fflush(stdout); }
+    if (switches_enabled) { printf("SWITCHES tcp://127.0.0.1:%u\n", switch_port); fflush(stdout); }
     const struct timespec pause = {0, 1000000};
-    while (!stopping) { bosun_application_tick(&application); (void)nanosleep(&pause, NULL); }
+    while (!stopping) { poll_switches(); bosun_application_tick(&application); (void)nanosleep(&pause, NULL); }
     disconnect(); close(listener);
     if (midi_client >= 0) close(midi_client);
     if (midi_listener >= 0) close(midi_listener);
+    if (switch_client >= 0) close(switch_client);
+    if (switch_listener >= 0) close(switch_listener);
     if (midi_log) fclose(midi_log);
     fprintf(stderr, "STOP ticks=%lu display_rows=%lu led_frames=%lu midi_usb=%llu midi_din=%llu\n",
         (unsigned long)application.ticks, (unsigned long)display_rows, (unsigned long)led_frames,

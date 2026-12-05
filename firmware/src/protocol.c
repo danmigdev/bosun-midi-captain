@@ -75,7 +75,7 @@ static bool unique_arguments(const bosun_json_doc_t *d) {
     static const char *const names[] = {"type", "id", "profile", "bank", "slot",
         "profile_id", "name", "kind", "color", "device", "patch", "binding",
         "on", "request", "mode", "switch", "model", "offset", "data", "size", "fnv1a",
-        "seconds", "effect"};
+        "seconds", "effect", "text"};
     _Static_assert(sizeof names / sizeof *names <= 32, "one bit per argument name");
     uint32_t seen = 0;
     for (unsigned i = 1; i < d->tokens[0].next; i = d->tokens[i + 1].next)
@@ -271,6 +271,26 @@ static bool emit_screensaver(bosun_protocol_t *p) {
     begin(p, "SCREENSAVER"); screensaver_state(p);
     finish(p); return true;
 }
+/* One frame per fired shortcut. Pending bits wait for a free TX like every
+ * event, so a reply in flight delays the frame but never drops it. */
+static bool emit_shortcut(bosun_protocol_t *p) {
+    for (unsigned shortcut = 0; shortcut < BOSUN_SHORTCUT_COUNT; ++shortcut) {
+        if (!(p->shortcuts & (1u << shortcut))) continue;
+        p->shortcuts &= (uint8_t)~(1u << shortcut);
+        begin_event(p, "shortcut"); string(&p->writer, "shortcut", bosun_shortcut_name(shortcut));
+        finish(p); return true;
+    }
+    return false;
+}
+/* 1..BOSUN_DISPLAY_NOTICE_CHARS printable ASCII characters: one panel line
+ * the ROM font draws as written. */
+static bool notice_text(bosun_protocol_t *p, char *out) {
+    char text[BOSUN_DISPLAY_NOTICE_CHARS + 1];
+    if (!text_arg(p, "text", text, sizeof text, false) || !*text) return false;
+    for (const unsigned char *c = (const unsigned char *)text; *c; ++c)
+        if (*c < 0x20 || *c > 0x7e) return false;
+    memcpy(out, text, sizeof text); return true;
+}
 /* Requests that change what the pedal does or stores, and SCREENSAVER_STOP.
  * Reads, PING, UPDATE_LOCK, GET_SCREENSAVER and SCREENSAVER_START are polled
  * or automated by hosts, so they must never count as activity, nor may an
@@ -379,7 +399,7 @@ static void device_info(bosun_protocol_t *p) {
      * and skips GET_GLOBAL, so it also needs bank_count and the Screen projection. */
     tft_projection(p, d);
     bosun_json_puts(&p->writer, ",\"native_experimental\":true,\"stage_input\":true,\"screensaver\":true,"
-                    "\"reboot_modes\":[\"normal\",\"bootloader\"]");
+                    "\"shortcuts\":true,\"reboot_modes\":[\"normal\",\"bootloader\"]");
     size_t none;
     string(&p->writer, "boot_logo",
            bosun_store_read_at(BOSUN_BOOT_LOGO_PATH, 0, NULL, 0, &none) == BOSUN_STORE_OK ? "custom" : "default");
@@ -760,6 +780,13 @@ static void handle(bosun_protocol_t *p, uint32_t now_ms) {
         if (!effect) r = BOSUN_STORE_INVALID;
         else p->screensaver_start = (uint8_t)effect;
     }
+    else if (!strcmp(p->type, "SHOW_NOTICE")) {
+        if (bosun_protocol_update_locked(p, now_ms)) { error(p, "update_lock"); goto done; }
+        int32_t seconds = 3; int token = get(p, "seconds");
+        if ((token >= 0 && (!bosun_json_integer(&p->request, token, &seconds) || seconds < 1 || seconds > 10)) ||
+            !notice_text(p, p->notice)) r = BOSUN_STORE_INVALID;
+        else p->notice_seconds = (uint8_t)seconds;
+    }
     else if (!strcmp(p->type, "REBOOT")) {
         int mode = get(p, "mode");
         bool bootloader = mode >= 0 && bosun_json_equal(&p->request, mode, "bootloader");
@@ -794,6 +821,7 @@ void bosun_protocol_session(bosun_protocol_t *p, bool connected) {
     bosun_kemper_morph_clear(&p->runtime->kemper);
     p->ui_pending = 0; p->ui_observed = false;
     p->screensaver_sent = BOSUN_SCREENSAVER_OFF; /* A new host learns an active screensaver. */
+    p->shortcuts = 0; /* Fired for the session that ended; never replayed to the next host. */
     memset(p->binding_pending, 0, sizeof p->binding_pending);
     memset(p->saved_pending, 0, sizeof p->saved_pending);
     memset(p->discarded_pending, 0, sizeof p->discarded_pending);
@@ -840,7 +868,7 @@ void bosun_protocol_tick(bosun_protocol_t *p, uint32_t now_ms) {
         strcpy(p->id, "null"); p->type[0] = 0; error(p, "receive_timeout"); finish(p); return;
     }
     if (p->rx_length || p->discarding) return;
-    if (emit_screensaver(p) || emit_ui_event(p)) return;
+    if (emit_screensaver(p) || emit_shortcut(p) || emit_ui_event(p)) return;
     if ((uint32_t)(now_ms - p->last_context_ms) < 50 ||
         (p->context_revision == p->runtime->revision && p->kemper_revision == p->runtime->kemper.state.revision)) {
         (void)emit_midi_event(p); return;

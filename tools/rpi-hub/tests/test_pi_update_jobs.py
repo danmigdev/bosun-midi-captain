@@ -104,8 +104,9 @@ def captain_upload(sub, data=b"archive"):
 @pytest.mark.parametrize("installed", [True, False])
 def test_hub_info_is_answered_by_the_hub(tmp_path, installed):
     hub, sub = make_hub(tmp_path, installed=installed)
+    # Stage's radio icons ride along (test_stage_radios.py); null when off.
     assert request(sub, "HUB_INFO") == {"type": "HUB_INFO", "id": "local-1", "version": __version__,
-                                        "pi_update": installed}
+                                        "pi_update": installed, "bluetooth": None, "wifi": None}
     hub.updates.maintenance = True  # a Captain update does not hide the hub release
     assert request(sub, "HUB_INFO")["version"] == __version__
     assert hub.link.sent == []

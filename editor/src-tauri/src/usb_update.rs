@@ -834,7 +834,7 @@ pub fn usb_update_status(state: State<UsbUpdateState>) -> Result<Option<Job>, St
 pub async fn usb_update_start(port: String, app: AppHandle) -> Result<Job, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _gate = normal_operation()?;
-        if crate::tcp_serial::tcp_active() {
+        if crate::tcp_serial::hub_active() {
             return Err("Connect the Captain directly by USB first".into());
         }
         let path = app
@@ -942,7 +942,7 @@ pub async fn factory_install_start(
         if !SUPPORTED_MODELS.contains(&model.as_str()) {
             return Err("Choose your MIDI Captain model before installing".into());
         }
-        if crate::tcp_serial::tcp_active() {
+        if crate::tcp_serial::hub_active() {
             return Err(
                 "Disconnect the network session and connect the Captain directly to this computer"
                     .into(),

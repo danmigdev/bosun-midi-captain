@@ -970,6 +970,217 @@ static void test_screensaver_startup_logo(void) {
     ticks(100); assert(app.display.saver == BOSUN_SCREENSAVER_DRIFT);
 }
 
+static const char cut_bluetooth[] = "{\"type\":\"EVENT\",\"id\":null,\"event\":\"shortcut\",\"shortcut\":\"bluetooth_pairing\"}\n";
+static const char cut_wifi[] = "{\"type\":\"EVENT\",\"id\":null,\"event\":\"shortcut\",\"shortcut\":\"wifi_toggle\"}\n";
+static bool shortcut_frames(void) { return strstr((char *)output, "\"event\":\"shortcut\"") != NULL; }
+/* Switch 1 long_press_alt, 2 momentary, 3 double_tap, 4 latched, A tap. The
+ * long press and double tap windows outlast a 2 s hold, so cancelling shows. */
+static void shortcut_fixture(const char *shortcuts) {
+    char device[512];
+    snprintf(device, sizeof device, "{\"long_press_ms\":9000,\"double_tap_window_ms\":4000,"
+             "\"tft\":{\"boot_logo_seconds\":0},\"shortcuts\":%s}", shortcuts);
+    fixture();
+    assert(bosun_config_create("cut", "Cut", "generic", NULL) == BOSUN_STORE_OK);
+    assert(bosun_config_activate(&app.config, "cut", true) == BOSUN_STORE_OK);
+    assert(bosun_config_put_device(&app.config, NULL, device, strlen(device)) == BOSUN_STORE_OK);
+    const char patch[] = "{\"name\":\"Clean\",\"bindings\":["
+        "{\"switch\":\"1\",\"mode\":\"long_press_alt\",\"actions\":{\"press\":{\"messages\":[{\"type\":\"cc\",\"cc\":21,\"value\":1}]},"
+        "\"long_press\":{\"messages\":[{\"type\":\"cc\",\"cc\":22,\"value\":1}]}}},"
+        "{\"switch\":\"2\",\"mode\":\"momentary\",\"actions\":{\"press\":{\"messages\":[{\"type\":\"note_on\",\"note\":60}]},"
+        "\"release\":{\"messages\":[{\"type\":\"note_off\",\"note\":60}]}}},"
+        "{\"switch\":\"3\",\"mode\":\"double_tap\",\"actions\":{\"press\":{\"messages\":[{\"type\":\"cc\",\"cc\":23,\"value\":1}]},"
+        "\"double_tap\":{\"messages\":[{\"type\":\"cc\",\"cc\":24,\"value\":1}]}}},"
+        "{\"switch\":\"4\",\"mode\":\"latched\",\"actions\":{\"toggle_on\":{\"messages\":[{\"type\":\"cc\",\"cc\":25,\"value\":127}]},"
+        "\"toggle_off\":{\"messages\":[{\"type\":\"cc\",\"cc\":25,\"value\":0}]}}},"
+        "{\"switch\":\"A\",\"mode\":\"tap\",\"actions\":{\"press\":{\"messages\":[{\"type\":\"cc\",\"cc\":20,\"value\":127}]}}}]}";
+    assert(bosun_config_put_patch(&app.config, NULL, 1, 1, patch, sizeof patch - 1, 0) == BOSUN_STORE_OK);
+    assert(bosun_config_save(&app.config, 0, 0, false, NULL) == BOSUN_STORE_OK);
+    assert(bosun_config_select(&app.config, 1, 1) == BOSUN_STORE_OK);
+    now = feeds = tasks = 0;
+    assert(bosun_application_init(&app, root));
+    cdc = true;
+    ticks(40); clear_output();
+    assert(shows("Clean") && !midi_length[0] && app.protocol.connected);
+}
+/* Forgets earlier frames, presses mask for one tick; returns when the sample changed. */
+static uint32_t hold(uint16_t mask) { clear_output(); switches = mask; tick(); return now; }
+
+static void test_shortcut_fires_once_and_cancels(void) {
+    static const uint8_t note_on[] = {0x90, 60, 100}, note_off[] = {0x80, 60, 64};
+    static const uint8_t latch_on[] = {0xb0, 25, 127}, latch_off[] = {0xb0, 25, 0}, tap[] = {0xb0, 20, 127};
+    shortcut_fixture("{\"bluetooth_pairing\":[\"1\",\"2\"],\"wifi_toggle\":[\"4\",\"3\"]}");
+    assert(app.shortcut_hold_ms == 2000 && app.shortcut_switches[0] == 0x003 && app.shortcut_switches[1] == 0x00c);
+    /* The switches act at once as usual (the momentary note), and the
+     * shortcut fires after exactly the hold time, not before. */
+    uint32_t pressed_at = hold(0x003);
+    ticks(20); midi_tail_is(3, note_on, sizeof note_on);
+    at(pressed_at + 1999);
+    assert(!app.shortcut_spent && !app.switches_ignored && !app.protocol.shortcuts && !shortcut_frames());
+    at(pressed_at + 2000);
+    assert(app.shortcut_spent && app.switches_ignored == 0x003);
+    announced(cut_bluetooth);
+    /* Cancelled: the momentary still releases, the long press never comes,
+     * and neither does a short press when the switches are let go. */
+    ticks(20); midi_tail_is(6, note_off, sizeof note_off);
+    at(pressed_at + 12000); ticks(20);
+    assert(midi_length[0] == 6 && !shortcut_frames()); /* Once per hold. */
+    switches = 0; ticks(20);
+    assert(midi_length[0] == 6 && !app.switches_ignored && !shortcut_frames());
+    /* Wi-Fi: the latched switch toggles at once and returns as after any
+     * hold; the double tap's pending single tap never fires. */
+    pressed_at = hold(0x00c);
+    ticks(20); midi_tail_is(9, latch_on, sizeof latch_on);
+    at(pressed_at + 2000); announced(cut_wifi);
+    ticks(20); midi_tail_is(12, latch_off, sizeof latch_off);
+    at(pressed_at + 6000); ticks(20);
+    switches = 0; ticks(20);
+    assert(midi_length[0] == 12 && !app.switches_ignored && !app.runtime.switches[3].latched_on);
+    /* Afterwards they work as usual: the next double-tap press opens a new window. */
+    clear_output(); switches = 4; ticks(20); switches = 0; ticks(20); assert(midi_length[0] == 12);
+    switches = 4; ticks(20); switches = 0; ticks(20);
+    midi_tail_is(15, (const uint8_t[]){0xb0, 24, 1}, 3);
+    /* A third switch blocks it however long; letting it go starts the hold. */
+    clear_output();
+    pressed_at = hold(0x023);
+    ticks(20); assert(midi_length[0] == 21 && !memcmp(midi_output[0] + 15, note_on, 3));
+    midi_tail_is(21, tap, sizeof tap);
+    at(pressed_at + 5000); ticks(20);
+    assert(!app.shortcut_spent && !shortcut_frames());
+    uint32_t released_at = hold(0x003);
+    at(released_at + 1999); assert(!app.shortcut_spent);
+    at(released_at + 2000); announced(cut_bluetooth);
+    ticks(20); midi_tail_is(24, note_off, sizeof note_off);
+    /* Past switch 1's long press time: cancelled, and still once per hold. */
+    at(released_at + 9000); ticks(20);
+    assert(midi_length[0] == 24 && !shortcut_frames());
+    /* Letting one go and pressing it again is a new hold. */
+    switches = 0x002; ticks(20);
+    assert(app.switches_ignored == 0x002);
+    uint32_t again = hold(0x003);
+    at(again + 1999); assert(!app.protocol.shortcuts && !shortcut_frames());
+    at(again + 2000); announced(cut_bluetooth);
+    switches = 0; ticks(20);
+    assert(midi_length[0] == 24 && !app.switches_ignored);
+    /* Never during the update lock: the lock spends the hold, also past it. */
+    pressed_at = hold(0x003);
+    ticks(20); midi_tail_is(27, note_on, sizeof note_on);
+    update_lock(30);
+    /* The lock releases both as it always has (switch 1's short press, the note off). */
+    ticks(20); midi_tail_is(33, note_off, sizeof note_off);
+    assert(!memcmp(midi_output[0] + 27, (const uint8_t[]){0xb0, 21, 1}, 3));
+    at(pressed_at + 5000); ticks(20);
+    assert(!app.protocol.shortcuts && !shortcut_frames());
+    update_lock(0);
+    at(pressed_at + 10000); ticks(20);
+    assert(!app.protocol.shortcuts && !shortcut_frames() && app.switches_ignored == 0x003);
+    switches = 0; ticks(20);
+    assert(midi_length[0] == 33 && !app.switches_ignored);
+    pressed_at = hold(0x003);
+    ticks(20); midi_tail_is(36, note_on, sizeof note_on);
+    at(pressed_at + 2000); announced(cut_bluetooth);
+    ticks(20); midi_tail_is(39, note_off, sizeof note_off);
+    switches = 0; ticks(20);
+    assert(midi_length[0] == 39 && midi_length[1] == 39 && !app.switches_ignored);
+}
+
+static void test_shortcut_without_session(void) {
+    shortcut_fixture("{\"bluetooth_pairing\":[\"1\",\"2\"],\"wifi_toggle\":[\"3\",\"4\"]}");
+    cdc = false; ticks(20);
+    assert(!app.protocol.connected);
+    uint32_t pressed_at = hold(0x003);
+    at(pressed_at + 2000);
+    uint32_t fired = now;
+    assert(app.shortcut_spent && app.switches_ignored == 0x003 && !app.protocol.shortcuts);
+    assert(!strcmp(app.display.notice, "Not connected"));
+    /* The held switches do not end it; it lasts 2 s once drawn. */
+    ticks(40); assert(shows("Not connected"));
+    while (now - fired < 2000) { tick(); assert(shows("Not connected")); }
+    while (now - fired < 2100) tick();
+    assert(shows("Clean") && !output_length);
+    /* A host connecting afterwards hears nothing of it. */
+    switches = 0; ticks(20);
+    cdc = true; ticks(100); assert(!shortcut_frames());
+    cdc = false; ticks(20);
+    /* The other shortcut too; letting go is no press, a new press ends it. */
+    pressed_at = hold(0x00c);
+    at(pressed_at + 2000); ticks(40); assert(shows("Not connected"));
+    switches = 0x008; ticks(20); assert(shows("Not connected"));
+    switches = 0x028; ticks(20); assert(shows("Clean") && !app.display.notice[0]);
+    switches = 0; ticks(20);
+    assert(!output_length && !app.switches_ignored);
+}
+
+static void test_show_notice(void) {
+    shortcut_fixture("{\"bluetooth_pairing\":[\"1\",\"2\"]}");
+    host("{\"type\":\"SHOW_NOTICE\",\"id\":\"n\",\"text\":\"Pairing open 5 min\",\"seconds\":4}\n",
+         "{\"type\":\"ACK\",\"id\":\"n\"}\n");
+    uint32_t asked = now;
+    ticks(40); assert(shows("Pairing open 5 min"));
+    while (now - asked < 4000) { tick(); assert(shows("Pairing open 5 min")); }
+    ticks(100); assert(shows("Clean"));
+    /* Default 3 s; a switch already held does not end it, nor does letting
+     * go of it; a new press does. */
+    switches = 2; ticks(20);
+    host("{\"type\":\"SHOW_NOTICE\",\"text\":\"Wi-Fi on\"}\n", "\"type\":\"ACK\"");
+    asked = now;
+    ticks(40); assert(shows("Wi-Fi on"));
+    while (now - asked < 3000) { tick(); assert(shows("Wi-Fi on")); }
+    ticks(100); assert(shows("Clean"));
+    host("{\"type\":\"SHOW_NOTICE\",\"text\":\"Wi-Fi off\"}\n", "\"type\":\"ACK\"");
+    ticks(40); assert(shows("Wi-Fi off"));
+    switches = 0; ticks(20); assert(shows("Wi-Fi off"));
+    switches = 0x20; ticks(20); assert(shows("Clean"));
+    switches = 0; ticks(20);
+    /* Refused during the update lock, which keeps its frame. */
+    update_lock(30);
+    host("{\"type\":\"SHOW_NOTICE\",\"id\":\"no\",\"text\":\"Hi\"}\n", "\"error\":\"update_lock\"");
+    ticks(40); assert(shows("Updating"));
+    update_lock(0);
+    ticks(40); assert(shows("Clean"));
+    /* Over the screensaver, which it does not wake: it returns afterwards. */
+    host("{\"type\":\"SCREENSAVER_START\",\"id\":\"go\",\"effect\":\"bounce\"}\n", "{\"type\":\"ACK\",\"id\":\"go\"}\n");
+    announced(saver_bounce);
+    host("{\"type\":\"SHOW_NOTICE\",\"text\":\"Wi-Fi busy\",\"seconds\":1}\n", "\"type\":\"ACK\"");
+    ticks(40); assert(shows("Wi-Fi busy") && app.saver_shown == BOSUN_SCREENSAVER_BOUNCE);
+    ticks(1100);
+    assert(!bosun_display_logo_active(&app.display) && app.display.saver == BOSUN_SCREENSAVER_BOUNCE);
+    assert(app.saver_shown == BOSUN_SCREENSAVER_BOUNCE && !saver_frames());
+    /* The press that wakes it ends the notice too, and is swallowed. */
+    host("{\"type\":\"SHOW_NOTICE\",\"text\":\"Wi-Fi off\"}\n", "\"type\":\"ACK\"");
+    ticks(40); assert(shows("Wi-Fi off"));
+    size_t sent = midi_length[0];
+    switches = 0x20; tick();
+    assert(!app.saver_shown && !bosun_display_logo_active(&app.display));
+    announced(saver_off);
+    ticks(40); assert(shows("Clean") && midi_length[0] == sent);
+    switches = 0; ticks(20);
+    /* A shortcut held from the screensaver: the waking presses are
+     * swallowed and the hold still fires it. */
+    host("{\"type\":\"SCREENSAVER_START\",\"id\":\"go\",\"effect\":\"bounce\"}\n", "{\"type\":\"ACK\",\"id\":\"go\"}\n");
+    announced(saver_bounce);
+    uint32_t pressed_at = hold(0x003);
+    assert(!app.saver_shown && app.switches_ignored == 0x003);
+    at(pressed_at + 2000); announced(cut_bluetooth);
+    switches = 0; ticks(20);
+    assert(midi_length[0] == sent && !app.switches_ignored);
+    /* Saved settings apply at once: a shorter hold, the pair moved to Wi-Fi. */
+    host("{\"type\":\"PUT_GLOBAL\",\"id\":\"put\",\"device\":{\"shortcuts\":{\"hold_seconds\":1,"
+         "\"bluetooth_pairing\":[\"1\",\"1\"],\"wifi_toggle\":[\"2\",\"1\"]}}}\n", "\"id\":\"put\"");
+    tick();
+    assert(app.shortcut_hold_ms == 1000 && !app.shortcut_switches[0] && app.shortcut_switches[1] == 0x003);
+    pressed_at = hold(0x003);
+    at(pressed_at + 999); assert(!app.protocol.shortcuts && !shortcut_frames());
+    at(pressed_at + 1000); announced(cut_wifi);
+    switches = 0; ticks(20);
+    /* Both off: nothing however long. */
+    host("{\"type\":\"PUT_GLOBAL\",\"id\":\"off\",\"device\":{\"shortcuts\":{\"hold_seconds\":1,"
+         "\"bluetooth_pairing\":[],\"wifi_toggle\":[]}}}\n", "\"id\":\"off\"");
+    pressed_at = hold(0x003);
+    at(pressed_at + 20000); ticks(20);
+    assert(!app.shortcut_spent && !app.protocol.shortcuts && !shortcut_frames());
+    switches = 0; ticks(20);
+}
+
 int main(void) {
     assert(mkdtemp(root));
     test_midi_backpressure(); test_cdc_and_overruns(); test_leds_and_expression(); test_expression_presence();
@@ -986,7 +1197,10 @@ int main(void) {
     test_screensaver_view();
     test_screensaver_preview_mix_and_lock();
     test_screensaver_startup_logo();
+    test_shortcut_fires_once_and_cancels();
+    test_shortcut_without_session();
+    test_show_notice();
     assert(bosun_store_format() == BOSUN_STORE_OK && rmdir(root) == 0);
-    puts("Application: non-destructive boot, bounded/atomic dual MIDI queues, partial CDC, session reset, DMA overrun, LED parity, absent expression, display, update lock, screensaver and watchdog passed");
+    puts("Application: non-destructive boot, bounded/atomic dual MIDI queues, partial CDC, session reset, DMA overrun, LED parity, absent expression, display, update lock, screensaver, shortcuts, notices and watchdog passed");
     return 0;
 }

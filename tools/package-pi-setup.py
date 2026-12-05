@@ -15,7 +15,9 @@ def setup_files():
     for directory in ('editor/dist-stage', 'tools/rpi-hub/bosun_hub', 'tools/rpi-hub/kiosk',
                       'tools/rpi-hub/systemd', 'tools/rpi-hub/udev', 'tools/rpi-hub/boot-splash',
                       # Root installer for signed Desktop self-updates.
-                      'tools/rpi-hub/pi-update'):
+                      'tools/rpi-hub/pi-update',
+                      # Root Wi-Fi helper and the hotspot pieces it installs.
+                      'tools/rpi-hub/wifi', 'tools/rpi-hub/hotspot'):
         for p in (ROOT / directory).rglob('*'):
             if p.is_symlink():
                 raise ValueError(f'Symlink in setup input: {p}')

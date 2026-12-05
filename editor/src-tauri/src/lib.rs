@@ -3,6 +3,7 @@
 // The #[cfg_attr(mobile, tauri::mobile_entry_point)] attribute generates
 // the JNI entry point that Android needs to load the Rust code.
 
+mod bt_serial;
 mod export;
 mod hub_discovery;
 mod midi;
@@ -106,6 +107,9 @@ pub fn run() {
             tcp_serial::tcp_list_ports,
             tcp_serial::tcp_connect,
             hub_discovery::discover_hubs,
+            bt_serial::bt_list_devices,
+            bt_serial::bt_connect,
+            bt_serial::bt_open_settings,
         ]);
     }
 

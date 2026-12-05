@@ -24,6 +24,9 @@
   import StageTuner from "./StageTuner.svelte";
   import StageMorph from "./StageMorph.svelte";
   import { readBankSelectionMode, saveBankSelectionMode, type BankSelectionMode } from "../lib/stage-behavior";
+  import {
+    bluetoothLabel, pairingMinutes, wifiLabel, type HubBluetooth, type HubWifi,
+  } from "../lib/hub-radios";
   import "../lib/stage-controls.css";
 
   type Props = {
@@ -36,8 +39,15 @@
     connected: boolean;
     patches: PatchSummary[];
     onExit: () => void;
+    /** The Raspberry Pi's Bluetooth while its service is ready (lib/hub-radios.ts);
+     *  null or absent elsewhere, which shows no icon. */
+    bluetooth?: HubBluetooth | null;
+    /** The Raspberry Pi's Wi-Fi while it is on and up; null or absent otherwise. */
+    wifi?: HubWifi | null;
   };
-  let { deviceInfo, hardware, manifest, device, connected, patches, onExit }: Props = $props();
+  let {
+    deviceInfo, hardware, manifest, device, connected, patches, onExit, bluetooth = null, wifi = null,
+  }: Props = $props();
   let bankCount = $derived(getBankCount(device));
   // Firmware that predates hardware reporting omits the descriptor and is
   // always the 10-switch Captain, which parseHardware returns for it.
@@ -76,6 +86,29 @@
     if (slot === null || !deviceInfo) return null;
     return patches.find((p) => p.bank === deviceInfo.bank && p.slot === slot) ?? null;
   }
+
+  // --- the Raspberry Pi's radios (status icons in the header) ---
+  // Minutes left in the Pi's Bluetooth pairing window. The hub reports the
+  // seconds left only when something changes, so count down here, on a
+  // monotonic clock: the Pi's wall clock can jump when it syncs after boot.
+  // The badge only changes its text; nothing moves.
+  let pairingLeft = $state(0);
+  $effect(() => {
+    const seconds = bluetooth?.pairing ?? 0;
+    const end = performance.now() + seconds * 1000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const step = () => {
+      const left = Math.max(0, end - performance.now());
+      const minutes = pairingMinutes(left / 1000);
+      pairingLeft = minutes;
+      // Wake when the shown minute ends, the last one when the window does.
+      if (minutes > 0) timer = setTimeout(step, left - (minutes - 1) * 60_000 + 20);
+    };
+    step();
+    return () => clearTimeout(timer);
+  });
+  let bluetoothName = $derived(bluetooth ? bluetoothLabel(bluetooth, pairingLeft) : "");
+  let wifiName = $derived(wifi ? wifiLabel(wifi) : "");
 
   // --- live state ---
   let context = $state<Record<string, unknown>>({});
@@ -1212,6 +1245,39 @@
         <span class="stage__expression-label"><span>{expressionMode}</span></span>
       </span>
     {/if}
+    {#if bluetooth || wifi}
+      <!-- The Raspberry Pi's radios: status only, never controls. Absent off a
+           Pi (and while both are off), so the header keeps its layout. -->
+      <div class="stage__radios">
+        {#if bluetooth}
+          <span class="stage__radio" class:stage__radio--active={bluetooth.clients > 0} data-radio="bluetooth"
+            role="img" aria-label={bluetoothName} title={bluetoothName}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17" /></svg>
+            {#if pairingLeft > 0}
+              <span class="stage__radio-badge" aria-hidden="true">{pairingLeft}m</span>
+            {/if}
+          </span>
+        {/if}
+        {#if wifi}
+          <span class="stage__radio" class:stage__radio--active={wifi.clients > 0} data-radio={wifi.mode}
+            role="img" aria-label={wifiName} title={wifiName}>
+            {#if wifi.mode === "hotspot"}
+              <!-- The Pi's own network: a mast sending both ways. -->
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle class="stage__radio-dot" cx="12" cy="10" r="1.75" />
+                <path d="M12 12.5V21M9.17 7.17a4 4 0 0 0 0 5.66M14.83 7.17a4 4 0 0 1 0 5.66M6.34 4.34a8 8 0 0 0 0 11.32M17.66 4.34a8 8 0 0 1 0 11.32" />
+              </svg>
+            {:else}
+              <!-- A home network the Pi has joined. -->
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle class="stage__radio-dot" cx="12" cy="17.5" r="1.75" />
+                <path d="M9.17 14.67a4 4 0 0 1 5.66 0M6.34 11.84a8 8 0 0 1 11.32 0M3.51 9.01a12 12 0 0 1 16.98 0" />
+              </svg>
+            {/if}
+          </span>
+        {/if}
+      </div>
+    {/if}
     <div class="stage__controls">
       <button class="stage__icon-btn stage__exit-btn stage-control-icon stage-control-icon--close" onclick={onExit} aria-label="Exit Stage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -1381,6 +1447,47 @@
   .stage__icon-btn {
     width: 100%; min-height: 36px;
     flex: 1 1 0;
+  }
+
+  /* The Raspberry Pi's radios beside the header buttons: small static icons,
+     muted while idle, in the accent colour while a phone edits over
+     Bluetooth, with the pairing minutes as a caption under the Bluetooth icon.
+     The column has a fixed width and size containment, so it never changes
+     the header's height; its icons scale with that height (cqh). No
+     animation: the Pi kiosk runs with reduced motion, and this is status. */
+  .stage__radios {
+    --stage-radio-size: clamp(20px, 1.7vw, 32px);
+    container-type: size;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: min(clamp(4px, 1.2vh, 10px), 6cqh);
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: calc(var(--stage-radio-size) + 6px);
+    color: var(--stage-display-muted);
+  }
+  .stage__radio {
+    display: flex; flex-direction: column; align-items: center;
+    gap: min(3px, 2cqh);
+    flex: 0 0 auto;
+  }
+  .stage__radio svg {
+    display: block;
+    width: min(var(--stage-radio-size), 30cqh); height: min(var(--stage-radio-size), 30cqh);
+    fill: none; stroke: currentColor;
+    stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .stage__radio .stage__radio-dot { fill: currentColor; stroke: none; }
+  .stage__radio--active { color: var(--stage-display-accent); }
+  .stage__radio-badge {
+    padding: 2px 3px;
+    border: 1px solid var(--stage-display-accent);
+    border-radius: 3px;
+    background: var(--stage-display-bg);
+    color: var(--stage-display-text);
+    font: 700 min(clamp(10px, 0.75vw, 14px), 13cqh)/1 var(--stage-font, "Inter", -apple-system, sans-serif);
+    letter-spacing: 0;
+    white-space: nowrap;
   }
 
   /* ----- header ----- */

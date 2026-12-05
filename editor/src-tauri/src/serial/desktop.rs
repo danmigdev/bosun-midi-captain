@@ -248,8 +248,8 @@ pub async fn connect(
 
 #[tauri::command]
 pub fn disconnect(state: State<AppState>) -> Result<(), String> {
-    if crate::tcp_serial::tcp_active() {
-        crate::tcp_serial::tcp_close();
+    if crate::tcp_serial::hub_active() {
+        crate::tcp_serial::hub_close();
     }
     // Recover from poisoned lock so a disconnect always succeeds - the
     // editor should never end up unable to release the port because some
@@ -277,8 +277,8 @@ pub fn disconnect(state: State<AppState>) -> Result<(), String> {
 #[tauri::command]
 pub fn send_command(line: String, state: State<AppState>) -> Result<(), String> {
     let _operation = crate::usb_update::normal_operation()?;
-    if crate::tcp_serial::tcp_active() {
-        return crate::tcp_serial::tcp_send(&line);
+    if crate::tcp_serial::hub_active() {
+        return crate::tcp_serial::hub_send(&line);
     }
     let (port_arc, write_lock) = {
         let guard = state.serial.lock().map_err(|_| "lock poisoned")?;

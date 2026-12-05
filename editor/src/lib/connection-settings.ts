@@ -1,17 +1,31 @@
-export type ConnectionMode = "usb" | "network";
-export type ConnectionSettings = { mode: ConnectionMode; host: string; port: string };
+/** "bluetooth" reaches the Raspberry Pi hub over Bluetooth (Android only). */
+export type ConnectionMode = "usb" | "network" | "bluetooth";
+export type ConnectionSettings = {
+  mode: ConnectionMode;
+  host: string;
+  port: string;
+  /** The paired Raspberry Pi chosen for Bluetooth, and its name for display. */
+  btAddress: string;
+  btName: string;
+};
 
 const STORAGE_KEY = "BOSUN_CONNECTION";
-const defaults = (): ConnectionSettings => ({ mode: "usb", host: "", port: "9876" });
+const MODES: readonly ConnectionMode[] = ["usb", "network", "bluetooth"];
+const BT_ADDRESS = /^[0-9A-F]{2}(?::[0-9A-F]{2}){5}$/;
+const defaults = (): ConnectionSettings => ({ mode: "usb", host: "", port: "9876", btAddress: "", btName: "" });
 
 export function readConnectionSettings(): ConnectionSettings {
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-    if (value && (value.mode === "usb" || value.mode === "network")) {
+    if (value && MODES.includes(value.mode)) {
+      const btAddress = typeof value.btAddress === "string" && BT_ADDRESS.test(value.btAddress)
+        ? value.btAddress : "";
       return {
         mode: value.mode,
         host: typeof value.host === "string" ? value.host.slice(0, 253) : "",
         port: typeof value.port === "string" ? value.port.slice(0, 5) : "9876",
+        btAddress,
+        btName: btAddress && typeof value.btName === "string" ? value.btName.slice(0, 248) : "",
       };
     }
   } catch { /* Storage may be unavailable in a restricted WebView. */ }
@@ -20,6 +34,12 @@ export function readConnectionSettings(): ConnectionSettings {
 
 export function saveConnectionSettings(settings: ConnectionSettings): void {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {}
+}
+
+/** A connection through the Raspberry Pi hub, over the network or Bluetooth:
+ * the Pi owns the Captain's USB and MIDI. */
+export function isHubEndpoint(port: string): boolean {
+  return port.startsWith("tcp://") || port.startsWith("bt://");
 }
 
 /** Validate before opening a socket; bracket IPv6 for Rust's SocketAddr parser. */

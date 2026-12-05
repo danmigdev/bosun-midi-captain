@@ -2942,3 +2942,103 @@ describe("StageView", () => {
     });
   });
 });
+
+// The Raspberry Pi's radios: status icons beside the header buttons, from the
+// hub's frames (kiosk) or HUB_INFO (App on a Pi session).
+describe("StageView Pi radio icons", () => {
+  const BT_IDLE = { pairing: 0, clients: 0 };
+  const HOTSPOT = { mode: "hotspot" as const, ssid: "Bosun-RPi3", clients: 0 };
+  const HOME = { mode: "client" as const, ssid: "HomeNet", clients: 0 };
+  const radioIcons = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>(".stage__radio")].map(el => el.getAttribute("aria-label"));
+  const badge = (container: HTMLElement) => container.querySelector(".stage__radio-badge")?.textContent ?? null;
+
+  it("renders nothing without radios, so Stage elsewhere keeps its header", () => {
+    const { container } = renderStage({ deviceInfo: { ...DEVICE, bank: 1, slot: 1 } });
+    expect(container.querySelector(".stage__radios")).toBeNull();
+    const { container: nulls } = renderStage({ bluetooth: null, wifi: null });
+    expect(nulls.querySelector(".stage__radios")).toBeNull();
+  });
+
+  it("sits beside the header buttons, as status images that cannot take focus", () => {
+    const { container } = renderStage({ bluetooth: BT_IDLE, wifi: HOME });
+    const column = container.querySelector(".stage__radios")!;
+    expect(column.parentElement).toHaveClass("stage__header");
+    expect(column.nextElementSibling).toHaveClass("stage__controls");
+    expect(radioIcons(container)).toEqual(["Bluetooth on", "Wi-Fi HomeNet"]);
+    for (const icon of column.querySelectorAll(".stage__radio")) {
+      expect(icon).toHaveAttribute("role", "img");
+      expect(icon).not.toHaveAttribute("tabindex");
+      expect(icon.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
+    expect(column.querySelectorAll("button, a, input, [tabindex]")).toHaveLength(0);
+    expect(screen.getByRole("img", { name: "Bluetooth on" })).not.toHaveClass("stage__radio--active");
+  });
+
+  it("emphasizes Bluetooth while an app is connected", () => {
+    renderStage({ bluetooth: { pairing: 0, clients: 2 } });
+    expect(screen.getByRole("img", { name: "Bluetooth on, 2 apps connected" }))
+      .toHaveClass("stage__radio--active");
+    expect(screen.queryByRole("img", { name: /Wi-Fi|Hotspot/ })).toBeNull();
+  });
+
+  it("emphasizes Wi-Fi while a device uses Bosun through it, as Bluetooth", () => {
+    const { unmount } = renderStage({ wifi: HOTSPOT });
+    expect(screen.getByRole("img", { name: "Hotspot Bosun-RPi3" })).not.toHaveClass("stage__radio--active");
+    unmount();
+    renderStage({ wifi: { ...HOTSPOT, clients: 1 } });
+    expect(screen.getByRole("img", { name: "Hotspot Bosun-RPi3, 1 device connected" }))
+      .toHaveClass("stage__radio--active");
+  });
+
+  it("draws the hotspot differently from a home network", () => {
+    const { container, unmount } = renderStage({ wifi: HOTSPOT });
+    const hotspot = screen.getByRole("img", { name: "Hotspot Bosun-RPi3" });
+    expect(hotspot).toHaveAttribute("data-radio", "hotspot");
+    const hotspotDrawing = hotspot.querySelector("svg")!.innerHTML;
+    expect(container.querySelector('[data-radio="bluetooth"]')).toBeNull();
+    unmount();
+    renderStage({ wifi: { mode: "client", ssid: null, clients: 0 } });
+    const home = screen.getByRole("img", { name: "Wi-Fi connected" });
+    expect(home).toHaveAttribute("data-radio", "client");
+    expect(home.querySelector("svg")!.innerHTML).not.toBe(hotspotDrawing);
+  });
+
+  it("counts the pairing window down in a static badge and drops it at the end", async () => {
+    vi.useFakeTimers();
+    const { container } = renderStage({ bluetooth: { pairing: 300, clients: 0 }, wifi: HOTSPOT });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(badge(container)).toBe("5m");
+    expect(screen.getByRole("img", { name: "Bluetooth on, pairing open 5 min" })).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(badge(container)).toBe("5m");
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(badge(container)).toBe("4m");
+    expect(screen.getByRole("img", { name: "Bluetooth on, pairing open 4 min" })).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(badge(container)).toBe("1m");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(badge(container)).toBeNull();
+    expect(screen.getByRole("img", { name: "Bluetooth on" })).toBeInTheDocument();
+  });
+
+  it("restarts the countdown from each new report", async () => {
+    vi.useFakeTimers();
+    const { container, rerender } = renderStage({ bluetooth: { pairing: 61, clients: 0 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(badge(container)).toBe("2m");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(badge(container)).toBe("1m");
+    // The window was opened again on the Captain.
+    await rerender({ bluetooth: { pairing: 300, clients: 0 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(badge(container)).toBe("5m");
+    // The hub closed it: no badge even if the local clock had time left.
+    await rerender({ bluetooth: { pairing: 0, clients: 1 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(badge(container)).toBeNull();
+    expect(screen.getByRole("img", { name: "Bluetooth on, 1 app connected" })).toBeInTheDocument();
+    await rerender({ bluetooth: null });
+    expect(container.querySelector(".stage__radios")).toBeNull();
+  });
+});

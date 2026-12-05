@@ -137,13 +137,16 @@ def appliance(tmp_path):
             1,
         )
         for prefix in ("/opt/bosun-hub", "/etc/systemd/system", "/etc/udev/rules.d", "/var/lib/bosun-hub",
-                       "/usr/local/libexec", "/etc/bosun", "/proc/cpuinfo"):
+                       "/usr/local/libexec", "/usr/local/share", "/etc/bosun", "/proc/cpuinfo",
+                       "/sys/class/rfkill"):
             script = script.replace(prefix, shell_path(system) + prefix)
         (source / filename).write_text(script, encoding="utf-8", newline="\n")
     shutil.copytree(SOURCE / "systemd", source / "systemd")
     shutil.copytree(SOURCE / "udev", source / "udev")
     shutil.copytree(SOURCE / "kiosk", source / "kiosk")
     shutil.copytree(SOURCE / "pi-update", source / "pi-update", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(SOURCE / "wifi", source / "wifi", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(SOURCE / "hotspot", source / "hotspot")
     (source / "allowed_signers").write_text('bosun-release namespaces="bosun-pi-package" ssh-ed25519 AAAA test\n')
     (source / "bosun_hub").mkdir()
     (source / "bosun_hub/__main__.py").write_text("# installed module fixture\n")
@@ -194,7 +197,9 @@ def appliance(tmp_path):
 
 @pytest.mark.parametrize("missing", ["stage", "kiosk/bosun-hdmi-recovery.py", "kiosk/bosun-stage-watchdog.py",
                                      "udev/60-bosun-update.rules",
-                                     "pi-update/install_package.py", "systemd/bosun-pi-update.path"])
+                                     "pi-update/install_package.py", "systemd/bosun-pi-update.path",
+                                     "wifi/bosun_wifi.py", "systemd/bosun-wifi.path", "systemd/bosun-wifi.service",
+                                     "hotspot/80-bosun-hotspot.conf", "hotspot/hostapd.conf.example"])
 def test_missing_build_or_checkout_fails_before_any_appliance_mutation(appliance, missing):
     if missing != "stage":
         appliance.build_stage()
@@ -221,7 +226,7 @@ def test_fresh_install_sets_access_and_native_support_before_starting_services(a
     ) < before_start.index("udevadm settle --timeout=10")
     assert any(line.startswith("apt-get install ") and "picotool" in line and "seatd" in line
                for line in before_start)
-    for group in ("audio", "video", "input", "render", "plugdev", "dialout"):
+    for group in ("audio", "video", "input", "render", "plugdev", "dialout", "bluetooth"):
         assert f"usermod --append --groups {group} bosun" in before_start
     assert "systemctl enable --now seatd.service" in before_start
     assert any(line.startswith("systemctl enable ") and "bosun-wayvnc.service" in line for line in events)
@@ -294,6 +299,100 @@ def test_a_missing_package_installs_the_full_list(appliance):
     apt = [line for line in events if line.startswith("apt-get")]
     assert apt[0] == "apt-get update -qq"
     assert apt[1].startswith("apt-get install -y -qq ") and "picotool" in apt[1] and "openssh-client" in apt[1]
+
+
+def test_missing_bluetooth_packages_are_added_without_a_time_limit_on_dpkg(appliance):
+    appliance.build_stage()
+    result, events = appliance.run(PACKAGES_PRESENT="1", MISSING_PACKAGE="python3-dbus-fast")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "installing for Bluetooth editing: python3-dbus-fast" in result.stdout
+    options = "-y -qq --no-install-recommends"
+    assert [line for line in events if line.startswith(("apt-get", "timeout"))] == [
+        "timeout 120 apt-get update -qq",
+        "apt-get update -qq",
+        f"timeout 600 apt-get install {options} --download-only python3-dbus-fast",
+        f"apt-get install {options} --download-only python3-dbus-fast",
+        f"apt-get install {options} --no-download python3-dbus-fast",
+    ]
+    assert "Bluetooth packages were not installed" not in result.stderr
+
+
+def test_bluetooth_packages_share_the_main_package_list_refresh(appliance):
+    appliance.build_stage()
+    result, events = appliance.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    apt = [line for line in events if line.startswith(("apt-get", "timeout"))]
+    assert apt.count("apt-get update -qq") == 1
+    assert not any(line.startswith("timeout 120 apt-get update") for line in apt)
+    assert any("--no-download bluez python3-dbus-fast" in line for line in apt)
+    assert any("--no-download hostapd dnsmasq-base" in line for line in apt)
+
+
+def test_missing_hotspot_packages_are_added_after_one_list_refresh(appliance):
+    appliance.build_stage()
+    result, events = appliance.run(PACKAGES_PRESENT="1", MISSING_PACKAGE="dnsmasq-base")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "installing for the Wi-Fi hotspot: dnsmasq-base" in result.stdout
+    options = "-y -qq --no-install-recommends"
+    assert [line for line in events if line.startswith(("apt-get", "timeout"))] == [
+        "timeout 120 apt-get update -qq",
+        "apt-get update -qq",
+        f"timeout 600 apt-get install {options} --download-only dnsmasq-base",
+        f"apt-get install {options} --download-only dnsmasq-base",
+        f"apt-get install {options} --no-download dnsmasq-base",
+    ]
+    assert "warning" not in result.stderr
+
+
+@pytest.mark.parametrize("failure", [{"OFFLINE": "1"}, {"BROKEN_DPKG": "1"}])
+def test_hotspot_packages_never_fail_the_installation(appliance, failure):
+    appliance.build_stage()
+    result, events = appliance.run(PACKAGES_PRESENT="1", MISSING_PACKAGE="hostapd", **failure)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "warning: hostapd and dnsmasq-base were not installed" in result.stderr
+    assert "Bluetooth packages were not installed" not in result.stderr
+    assert "systemctl restart bosun-hub.service" in events
+
+
+@pytest.mark.parametrize("failure", [{"OFFLINE": "1"}, {"BROKEN_DPKG": "1"}])
+def test_bluetooth_packages_never_fail_the_installation(appliance, failure):
+    appliance.build_stage()
+    result, events = appliance.run(PACKAGES_PRESENT="1", MISSING_PACKAGE="bluez", **failure)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "warning: Bluetooth packages were not installed" in result.stderr
+    assert "systemctl restart bosun-hub.service" in events
+    if "OFFLINE" in failure:
+        assert not any("--no-download" in line for line in events)
+
+
+def rfkill(appliance, name, kind, soft):
+    device = appliance.system / "sys/class/rfkill" / name
+    device.mkdir(parents=True)
+    (device / "type").write_text(kind + "\n", newline="\n")
+    (device / "soft").write_text(f"{soft}\n", newline="\n")
+    return device / "soft"
+
+
+def test_install_unblocks_a_soft_blocked_bluetooth_adapter_and_nothing_else(appliance):
+    # Raspberry Pi OS: setting the Wi-Fi country unblocked only Wi-Fi.
+    appliance.build_stage()
+    bluetooth = rfkill(appliance, "rfkill0", "bluetooth", 1)
+    wifi = rfkill(appliance, "rfkill1", "wlan", 1)
+    result, _ = appliance.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert bluetooth.read_text().strip() == "0"
+    assert wifi.read_text().strip() == "1"
+    assert "unblocked Bluetooth (rfkill0)" in result.stdout
+    assert result.stdout.index("unblocked Bluetooth") < result.stdout.index("== status ==")
+
+
+def test_an_unblocked_bluetooth_adapter_is_left_alone(appliance):
+    appliance.build_stage()
+    bluetooth = rfkill(appliance, "rfkill0", "bluetooth", 0)
+    result, _ = appliance.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert bluetooth.read_text().strip() == "0"
+    assert "Bluetooth (rfkill" not in result.stdout + result.stderr
 
 
 OLD_CHROMIUM, GOOD_CHROMIUM = "1:156.0.8078.73", "1:156.0.8078.108"
@@ -375,6 +474,49 @@ def test_install_sets_up_the_signed_pi_self_update(appliance):
         "systemctl enable bosun-pi-update.service"]
     unit = (system / "etc/systemd/system/bosun-hub.service").read_text()
     assert "StateDirectory=bosun-hub/pi-update" in unit
+
+
+def test_install_sets_up_the_wifi_helper_and_leaves_the_hotspot_alone(appliance):
+    appliance.build_stage()
+    system, root = appliance.system, shell_path(appliance.system)
+    # A hotspot set up by hand (hotspot/README.md) before this release.
+    units = system / "etc/systemd/system"
+    manual = {units / "bosun-hotspot.service": b"[Service]\nExecStart=/usr/sbin/hostapd /etc/hostapd/bosun.conf\n",
+              units / "multi-user.target.wants/bosun-hotspot.service": b"enabled\n",
+              system / "etc/hostapd/bosun.conf": b"ssid=Mine\nwpa_passphrase=kept-secret\n",
+              system / "etc/NetworkManager/conf.d/80-bosun-hotspot.conf": b"[device-bosun-hotspot]\n"}
+    for path, content in manual.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    result, events = appliance.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (system / "usr/local/libexec/bosun-wifi").read_bytes() == (SOURCE / "wifi/bosun_wifi.py").read_bytes()
+    assert any(line.startswith("install -o root -g root -m 0755 ") and
+               line.endswith(f"{root}/usr/local/libexec/bosun-wifi") for line in events)
+    for name in ("bosun-wifi.path", "bosun-wifi.service"):
+        assert (units / name).read_bytes() == (SOURCE / "systemd" / name).read_bytes()
+    library = system / "usr/local/share/bosun-wifi"
+    for name, source in (("bosun-hotspot.service", "systemd/bosun-hotspot.service"),
+                         ("80-bosun-hotspot.conf", "hotspot/80-bosun-hotspot.conf"),
+                         ("hostapd.conf.example", "hotspot/hostapd.conf.example")):
+        assert (library / name).read_bytes() == (SOURCE / source).read_bytes()
+    assert f"install -d -o root -g root -m 0755 {root}/usr/local/share/bosun-wifi" in events
+    assert events.index("systemctl daemon-reload") < events.index("systemctl enable --now bosun-wifi.path")
+    # The helper runs only when the hub asks; the hotspot is never started or stopped here.
+    assert not any(line.startswith("systemctl") and ("bosun-hotspot" in line or "bosun-wifi.service" in line)
+                   for line in events)
+    for path, content in manual.items():
+        assert path.read_bytes() == content, path
+    unit = (units / "bosun-hub.service").read_text()
+    assert "StateDirectory=bosun-hub/wifi" in unit
+
+
+def test_no_installer_script_changes_the_hotspot():
+    for name in ("install.sh", "quick-install.sh", "install-native-updater.sh", "install-boot-splash.sh"):
+        script = (SOURCE / name).read_text(encoding="utf-8")
+        assert "/etc/hostapd" not in script and "NetworkManager/conf.d" not in script, name
+        assert not [line for line in script.splitlines()
+                    if re.search(r"\b(systemctl|nmcli)\b", line) and "hotspot" in line], name
 
 
 def test_checkout_without_a_release_key_installs_without_self_update(appliance):

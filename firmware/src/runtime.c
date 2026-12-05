@@ -810,6 +810,12 @@ void bosun_runtime_tick(bosun_runtime_t *rt, uint32_t now_ms, uint16_t pressed_m
     if (held != rt->held_mask) { rt->held_mask = held; ++rt->revision; }
 }
 
+void bosun_runtime_cancel_switches(bosun_runtime_t *rt, uint16_t mask) {
+    if (!rt) return;
+    for (unsigned i = 0; i < switch_count(rt); ++i)
+        if (mask & (1u << i)) bosun_switch_cancel(&rt->switches[i]);
+}
+
 static void receive(void *context, uint8_t channel, uint8_t status, const uint8_t *data, size_t length) {
     bosun_runtime_t *rt = context;
     ++rt->midi_rx_count;

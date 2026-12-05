@@ -35,6 +35,21 @@ Rules:
     later, asks ``GET_SCREENSAVER`` on every Captain (re)connect (an
     ERROR from older firmware means off) and treats a lost link as off.
     The ``SCREENSAVER`` lines themselves are relayed like any other.
+  - the Captain's footswitch shortcuts (``EVENT`` ``shortcut``) are relayed
+    too, and the hub acts on them: ``bluetooth_pairing`` reopens the
+    Bluetooth pairing window, ``wifi_toggle`` turns the Pi's Wi-Fi off or
+    back on (wifi.py). The Captain shows the outcome: the hub sends it
+    ``SHOW_NOTICE`` with a ``__hub_`` id, whose reply the link swallows.
+  - ``HUB_WIFI`` requests (wifi.py) are answered by the hub, like
+    ``HUB_BOOT_LOGO_*``, and never reach the Captain.
+  - the Pi's own radios reach Stage's status icons the same way, in ``up``
+    and ``down`` frames alike: ``"bluetooth": {"pairing", "clients"}`` while
+    the Bluetooth service is ready (seconds left in the pairing window, app
+    sessions connected) and ``"wifi": {"mode", "ssid"}`` while the hotspot is
+    active or the home Wi-Fi connected. A frame is re-sent only when what
+    Stage shows changes (pairing opened, reopened or ended, a session came or
+    went, the Wi-Fi came up or went down). ``HUB_INFO`` carries both too
+    (null when absent) for app clients, which get no status frames.
 """
 
 from __future__ import annotations
@@ -46,8 +61,9 @@ import secrets
 from typing import Optional
 
 from .boot_logo import BootLogoService
-from .link import UpstreamLink
+from .link import _HUB_ID_PREFIX, UpstreamLink
 from .update_service import UpdateService
+from .wifi import WifiService
 
 log = logging.getLogger("bosun_hub.hub")
 
@@ -79,6 +95,28 @@ _CONTEXT_ID_STEM = "__bosun_ctx_"
 _PATCH_ID_STEM = "__bosun_patch_"
 _REQUEST_ID_STEM = "__bosun_req_"
 _SCREENSAVER_ID_STEM = "__bosun_ss_"
+# Requests the hub makes of the Captain itself, for which no client waits:
+# the link drops their replies.
+_NOTICE_ID_STEM = _HUB_ID_PREFIX + "notice_"
+
+# SHOW_NOTICE texts for the footswitch shortcuts (1 to 20 characters).
+NOTICE_NO_BLUETOOTH = "No Bluetooth"
+NOTICE_PAIRING_DISABLED = "Pairing disabled"
+NOTICE_WIFI_ON = "Wi-Fi on"
+NOTICE_WIFI_OFF = "Wi-Fi off"
+NOTICE_WIFI_ERROR = "Wi-Fi error"
+NOTICE_WIFI_BUSY = "Wi-Fi busy"
+# Shown at once: the change takes several seconds, and without feedback the
+# player presses again (seen on the first hardware test).
+NOTICE_WIFI_SWITCHING = "Wi-Fi switching..."
+
+
+def pairing_notice(seconds: int) -> str:
+    """``Pairing open 5 min`` for the configured window (``... 90 s`` when not whole minutes)."""
+    if seconds % 60 == 0:
+        return f"Pairing open {seconds // 60} min"
+    return f"Pairing open {seconds} s"
+
 
 # Commands which can make a snapshot already in progress stale.  If one is
 # forwarded during a flight, later GET_CONTEXT callers wait for a second
@@ -217,6 +255,19 @@ class Hub:
         self.updates = UpdateService(self)
         # Unsupported until server.run() configures its state directory.
         self.boot_logo = BootLogoService(self)
+        # Unsupported without nmcli and root's bosun-wifi helper.
+        self.wifi = WifiService(self)
+        # server.run() attaches the Bluetooth front-end when it serves Bluetooth.
+        self.bluetooth = None
+        # What Stage's radio icons showed in the last frame (see _radios_key),
+        # and the timer that ends the pairing badge.
+        self._radios_shown: tuple = (None, None)
+        # App and browser Stage sessions that reached the hub through the Pi's
+        # Wi-Fi (server.py tells, from their local address), like Bluetooth's.
+        self._wifi_clients = 0
+        self._pairing_timer: Optional[asyncio.TimerHandle] = None
+        self._notice_seq = 0
+        self._shortcut_tasks: set[asyncio.Task] = set()
         self.link = UpstreamLink(
             target=target,
             on_line=self._on_upstream_line,
@@ -275,11 +326,18 @@ class Hub:
     def start(self) -> None:
         self._loop = asyncio.get_running_loop()
         self.boot_logo.start()
+        self.wifi.start()
         self.updates.start()
         self.link.start()
 
     def stop(self) -> None:
         self.updates.stop()
+        self.wifi.stop()
+        if self._pairing_timer is not None:
+            self._pairing_timer.cancel()
+            self._pairing_timer = None
+        for task in list(self._shortcut_tasks):
+            task.cancel()
         self._clear_all_context_waiters()
         self._clear_all_patch_waiters()
         self._clear_all_requests()
@@ -401,6 +459,71 @@ class Hub:
             self._screensaver = state
             self._resend_status()
 
+    # -- the Pi's radios, for Stage's status icons ---------------------
+
+    def attach_bluetooth(self, front) -> None:
+        """Serve Bluetooth through ``front`` (bluetooth.py): the Captain's
+        pairing shortcut reopens its window and Stage shows its state."""
+        self.bluetooth = front
+        front.on_change = self.radios_changed
+        self.radios_changed()
+
+    def _bluetooth_status(self) -> Optional[dict]:
+        front = self.bluetooth
+        if front is None or not front.ready.is_set():
+            return None
+        return {"pairing": front.window.remaining(), "clients": front.client_count()}
+
+    def _wifi_status(self) -> Optional[dict]:
+        wifi = self.wifi.live
+        return {**wifi, "clients": self._wifi_clients} if wifi else None
+
+    def _radios(self) -> dict:
+        """Both radios as Stage shows them, None for one that is not up."""
+        return {"bluetooth": self._bluetooth_status(), "wifi": self._wifi_status()}
+
+    def wifi_client(self, joined: bool) -> None:
+        """A session arrived through (or left) the Pi's Wi-Fi: Stage marks the
+        Wi-Fi icon as in use while any is connected, as it does Bluetooth's."""
+        self._wifi_clients = self._wifi_clients + 1 if joined else max(0, self._wifi_clients - 1)
+        self.radios_changed()
+
+    def _radios_key(self) -> tuple:
+        """What Stage shows, without the countdown: a pairing window by its end,
+        so reopening it while it is open counts as a change too."""
+        front = self.bluetooth
+        bluetooth = None
+        if front is not None and front.ready.is_set():
+            window = front.window
+            bluetooth = (window.deadline if window.is_open() else None, front.client_count())
+        return bluetooth, self._wifi_status()
+
+    def radios_changed(self) -> None:
+        """Bluetooth or Wi-Fi may have changed: re-send Stage's frame if they did."""
+        self._arm_pairing_timer()
+        key = self._radios_key()
+        if key == self._radios_shown:
+            return
+        self._radios_shown = key
+        self._resend_status()
+
+    def _arm_pairing_timer(self) -> None:
+        """Check again when the pairing window ends; BlueZ closes it by itself."""
+        if self._pairing_timer is not None:
+            self._pairing_timer.cancel()
+            self._pairing_timer = None
+        front = self.bluetooth
+        if front is None or not front.ready.is_set() or not front.window.is_open():
+            return
+        loop = self._loop
+        if loop is None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+        # remaining() rounds up: the window has ended when this runs.
+        self._pairing_timer = loop.call_later(front.window.remaining() + 0.05, self.radios_changed)
+
     # -- reads still queued on the Captain -----------------------------
 
     def _track_read(self, private_id: str, kind: str) -> None:
@@ -462,11 +585,15 @@ class Hub:
         if self.updates.handle(sub, msg):
             return
         if kind == "HUB_INFO":
-            # The hub release and self-update support, for Desktop's Pi update.
-            self._offer_correlated(sub, "id" in msg, msg.get("id"), self.updates.hub_info())
+            # The hub release and self-update support, for Desktop's Pi update,
+            # and the Pi's radios for Stage in the app (no status frames there).
+            self._offer_correlated(sub, "id" in msg, msg.get("id"),
+                                   {**self.updates.hub_info(), **self._radios()})
             return
         # Pi-local like the update jobs: never forwarded, so maintenance cannot block it.
         if self.boot_logo.handle(sub, msg):
+            return
+        if self.wifi.handle(sub, msg):
             return
         if kind == "PING" and self.updates.allows_local_ping():
             self._offer_correlated(sub, "id" in msg, msg.get("id"), {"type": "ACK"})
@@ -1184,6 +1311,63 @@ class Hub:
                 self._seal_patch_location(location)
         for sub in self._subs:
             sub._offer(line)
+        if (isinstance(msg, dict) and msg.get("type") == "EVENT"
+                and msg.get("event") == "shortcut"):
+            self._on_shortcut(msg.get("shortcut"))
+
+    # -- the Captain's footswitch shortcuts -----------------------------
+
+    def _on_shortcut(self, name: object) -> None:
+        if name == "bluetooth_pairing":
+            task = asyncio.get_running_loop().create_task(self._pairing_shortcut())
+            self._shortcut_tasks.add(task)
+            task.add_done_callback(self._shortcut_tasks.discard)
+        elif name == "wifi_toggle":
+            outcome = self.wifi.toggle_for_shortcut(self._wifi_toggled)
+            if outcome is not None:
+                log.info("Captain shortcut wifi_toggle: Wi-Fi %s", outcome)
+                self._show_notice(NOTICE_WIFI_BUSY if outcome == "busy" else NOTICE_WIFI_ERROR, 3)
+            else:
+                # Until the result replaces it (the helper's own timeout is longer).
+                self._show_notice(NOTICE_WIFI_SWITCHING, 10)
+        else:
+            log.debug("ignoring unknown Captain shortcut %r", name)
+
+    async def _pairing_shortcut(self) -> None:
+        front = self.bluetooth
+        if front is None or not front.ready.is_set():
+            log.info("Captain shortcut bluetooth_pairing: Bluetooth is not ready")
+            self._show_notice(NOTICE_NO_BLUETOOTH, 3)
+            return
+        try:
+            seconds = await front.reopen_pairing()
+        except Exception as exc:  # noqa: BLE001 - the Captain shows it instead
+            log.warning("Captain shortcut bluetooth_pairing: %s", exc)
+            self._show_notice(NOTICE_NO_BLUETOOTH, 3)
+            return
+        finally:
+            # Stage shows the window (re)opened, or closed again after a failure.
+            self.radios_changed()
+        if seconds <= 0:
+            self._show_notice(NOTICE_PAIRING_DISABLED, 3)
+        else:
+            self._show_notice(pairing_notice(seconds), 4)
+
+    def _wifi_toggled(self, status: dict) -> None:
+        if status.get("error"):
+            text = NOTICE_WIFI_ERROR
+        else:
+            text = NOTICE_WIFI_OFF if status.get("mode") == "off" else NOTICE_WIFI_ON
+        log.info("Captain shortcut wifi_toggle: %s", text)
+        self._show_notice(text, 3)
+
+    def _show_notice(self, text: str, seconds: int) -> None:
+        self._notice_seq += 1
+        self.link.send(json.dumps(
+            {"type": "SHOW_NOTICE", "id": f"{_NOTICE_ID_STEM}{self._notice_seq}",
+             "text": text, "seconds": seconds},
+            separators=(",", ":"),
+        ))
 
     def _dispatch_status(self, line: str) -> None:
         try:
@@ -1223,4 +1407,6 @@ class Hub:
         # And covers itself while the Captain's screensaver is on.
         if up and self._screensaver is not None:
             status["screensaver"] = self._screensaver
+        # The Pi's Bluetooth and Wi-Fi icons, whatever the Captain does.
+        status.update((name, radio) for name, radio in self._radios().items() if radio is not None)
         return json.dumps(status)

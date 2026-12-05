@@ -93,6 +93,41 @@ Close the appearance panel with **X**. In Desktop and Android, the main Stage
 **X** returns to the editor; Android's Back action also exits Stage. In the
 standalone browser and Pi kiosk, the main **X** reloads the Stage page.
 
+## Bluetooth and Wi-Fi icons
+
+With a Raspberry Pi, Stage shows the Pi's Bluetooth and Wi-Fi as small icons
+beside the **X** and appearance buttons: on the Pi's HDMI display, in a browser
+Stage page, and in Bosun Desktop or Android connected to the Pi over the network
+or Bluetooth. They show status only; they are not buttons.
+
+![Pi Stage on the 1920 x 440 bar with the Bluetooth icon, its pairing badge 4m, and the hotspot icon](ui-test-screenshots/stage-status-icons.png)
+
+- **Bluetooth** (the Bluetooth rune): the Pi accepts the Android app over
+  [Bluetooth](../tools/rpi-hub/README.md#connect-android-over-bluetooth). It
+  turns green while an app is connected over Bluetooth. While the Pi accepts
+  new pairings, a badge under it shows the minutes left, for example **4m**,
+  until the pairing window closes.
+- **Hotspot** (a mast sending to both sides): the Pi runs its own Wi-Fi network.
+- **Wi-Fi** (the Wi-Fi fan): the Pi is connected to a home network.
+
+Like Bluetooth, the hotspot or Wi-Fi icon turns green while a device uses
+Bosun through the Pi's Wi-Fi: the app, or Stage in a phone's browser. Devices
+on Ethernet and the Pi's own HDMI Stage do not count.
+
+An icon appears only while its radio is on and working. It is hidden while
+Bluetooth is not ready, while the Wi-Fi is off or not connected, on a Pi whose
+Wi-Fi Bosun cannot manage (see [Wi-Fi from the app](../tools/rpi-hub/README.md#wi-fi-from-the-app)),
+and over USB, where there is no Pi. With both hidden, the header is laid out
+exactly as without them. Screen readers name each icon, for example
+"Bluetooth on, pairing open 4 min", "Hotspot Bosun-RPi3" or "Wi-Fi HomeNet".
+
+The Pi's Stage updates the icons as soon as something changes, including a
+pairing window opened with the
+[footswitch shortcut](../tools/rpi-hub/README.md#footswitch-shortcuts). The hub
+also checks the Wi-Fi every 30 seconds, as it can change outside Bosun. Desktop
+and Android ask the Pi every 5 seconds while Stage is open. Nothing moves: the
+badge only counts down.
+
 ## Raspberry Pi display
 
 The [Pi installer](../tools/rpi-hub/README.md#install-on-the-pi) configures Stage

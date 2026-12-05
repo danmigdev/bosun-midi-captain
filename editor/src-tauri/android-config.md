@@ -56,8 +56,10 @@ Export any configuration you need before removing the existing application.
 ## Device configuration
 
 Connect the Captain and accept Android's USB permission prompt, or select a
-Raspberry Pi network connection in Bosun. USB and network support are included;
-no source changes are needed to enable them.
+Raspberry Pi network or Bluetooth connection in Bosun. USB, network and
+Bluetooth support are included; no source changes are needed to enable them.
+Bluetooth asks for the **Nearby devices** permission on Android 12 and later
+(see [Bluetooth for Android](../../tools/rpi-hub/README.md#connect-android-over-bluetooth)).
 
 For a direct wireless connection without a separate router, configure the Pi's
 [optional hotspot](../../tools/rpi-hub/hotspot/README.md). Join that Wi-Fi on

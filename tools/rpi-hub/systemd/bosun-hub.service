@@ -1,6 +1,7 @@
 [Unit]
 Description=Bosun hub - MIDI Captain data-port owner and protocol fan-out
-After=network.target
+# Ordering only: the hub serves Bluetooth when BlueZ runs and retries otherwise.
+After=network.target bluetooth.service
 
 [Service]
 Type=simple
@@ -10,6 +11,8 @@ WorkingDirectory=/opt/bosun-hub
 StateDirectory=bosun-hub/boot-logo
 # Self-update request; root's bosun-pi-update.path installs the signed package.
 StateDirectory=bosun-hub/pi-update
+# Wi-Fi change request; root's bosun-wifi.path applies it.
+StateDirectory=bosun-hub/wifi
 ExecStart=/usr/bin/python3 -m bosun_hub --stage-dir /opt/bosun-hub/stage --boot-logo-dir /var/lib/bosun-hub/boot-logo
 Restart=always
 RestartSec=2

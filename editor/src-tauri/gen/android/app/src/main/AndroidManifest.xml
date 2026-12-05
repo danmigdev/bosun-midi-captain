@@ -3,9 +3,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Bluetooth link to a paired Raspberry Pi hub (BosunBluetoothBridge):
+         listing paired devices and connecting needs BLUETOOTH up to Android 11
+         and the runtime "Nearby devices" permission (BLUETOOTH_CONNECT) from 12. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- USB host: required for serial CDC communication with the MIDI Captain pedal -->
     <uses-feature android:name="android.hardware.usb.host" android:required="true" />
+    <!-- Bluetooth is optional: USB and network connections work without it. -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

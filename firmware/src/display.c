@@ -305,7 +305,8 @@ static bool logo(bosun_display_t *display, const bosun_config_t *config, uint32_
         display->status = BOSUN_DISPLAY_OK;
         display->count = 0; display->scrolling = false;
         panel(display, config);
-        simple_label(display, display->updating ? "Updating" : "v" BOSUN_FIRMWARE_VERSION, 2, rgb565(0x9aa1ad), 220);
+        simple_label(display, display->updating ? "Updating" : *display->notice ? display->notice :
+                     "v" BOSUN_FIRMWARE_VERSION, 2, rgb565(0x9aa1ad), 220);
         display->row = 0; display->logo_run = 0; display->logo_custom = true;
         display->logo = LOGO_DRAW;
     }
@@ -470,14 +471,21 @@ bool bosun_display_logo_active(const bosun_display_t *display) {
     return display && display->logo != LOGO_OFF;
 }
 void bosun_display_logo(bosun_display_t *display, uint16_t duration_ms) {
+    bosun_display_notice(display, "", duration_ms);
+}
+void bosun_display_notice(bosun_display_t *display, const char *text, uint16_t duration_ms) {
     if (!display) return;
     if (!duration_ms) { bosun_display_skip_logo(display); return; }
+    /* The whole frame is redrawn: the label row alone could follow a frame
+     * that is still drawing, or the screensaver's black panel. */
+    (void)snprintf(display->notice, sizeof display->notice, "%s", text ? text : "");
     display->logo = LOGO_START; display->logo_duration = duration_ms;
     display->saver = BOSUN_SCREENSAVER_OFF;
 }
 void bosun_display_skip_logo(bosun_display_t *display) {
     if (!display || display->updating || display->logo == LOGO_OFF) return;
     display->logo = LOGO_OFF; display->has_frame = false; display->row = 240;
+    display->notice[0] = 0;
 }
 void bosun_display_updating(bosun_display_t *display, bool active) {
     if (!display || display->updating == active) return;

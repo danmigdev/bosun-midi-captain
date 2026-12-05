@@ -22,6 +22,8 @@ pub use desktop::*;
 #[cfg(target_os = "android")]
 mod android_native;
 #[cfg(target_os = "android")]
+pub(crate) mod android_bluetooth;
+#[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
 pub use android::*;

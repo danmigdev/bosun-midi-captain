@@ -4,6 +4,11 @@ This optional setup lets an Android device connect directly to a Raspberry Pi
 hotspot and edit the USB-connected MIDI Captain. A separate router is not
 required during use. Install the [Bosun hub](../README.md) first.
 
+Bosun can do this for you: in the app, **Settings → Raspberry Pi Wi-Fi →
+Hotspot** sets up the same hotspot ([Wi-Fi from the app](../README.md#wi-fi-from-the-app)).
+The manual steps below remain available; the app recognizes a hotspot set up
+with them and keeps it as it is.
+
 The configuration was verified on a Raspberry Pi 3 running Raspberry Pi OS
 Trixie, including automatic hotspot startup after reboot and an Android app
 connection. It uses hostapd for Wi-Fi authentication and NetworkManager for the

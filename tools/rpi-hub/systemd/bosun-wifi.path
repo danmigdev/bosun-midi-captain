@@ -1,0 +1,11 @@
+[Unit]
+Description=Change the Raspberry Pi Wi-Fi when the Bosun hub asks
+
+[Path]
+# The hub replaces this request for each change; root removes it once read,
+# as it may hold a password.
+PathChanged=/var/lib/bosun-hub/wifi/request.json
+Unit=bosun-wifi.service
+
+[Install]
+WantedBy=paths.target

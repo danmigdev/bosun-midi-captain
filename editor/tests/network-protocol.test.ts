@@ -13,7 +13,10 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
-import { autoConnect, connect, disconnect, discoverHubs, reconnectLast, tcpConnect, waitForReboot } from "../src/lib/protocol";
+import {
+  autoConnect, bluetoothConnect, connect, disconnect, discoverHubs, listBluetoothDevices,
+  openBluetoothSettings, reconnectLast, tcpConnect, waitForReboot,
+} from "../src/lib/protocol";
 
 beforeEach(async () => {
   invoke.mockReset();
@@ -46,6 +49,34 @@ describe("network transport and recovery", () => {
     invoke.mockClear();
     expect(await reconnectLast()).toBe("tcp://192.168.1.91:9876");
     expect(invoke).toHaveBeenCalledExactlyOnceWith("tcp_connect", { addr: "192.168.1.91:9876" });
+  });
+
+  it("returns to the same Raspberry over Bluetooth, and a later TCP session replaces it", async () => {
+    await bluetoothConnect("B8:27:EB:00:00:01");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("bt_connect", { address: "B8:27:EB:00:00:01" });
+    await disconnect();
+    invoke.mockClear();
+    expect(await reconnectLast()).toBe("bt://B8:27:EB:00:00:01");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("bt_connect", { address: "B8:27:EB:00:00:01" });
+    await tcpConnect("pi.local:9876");
+    invoke.mockClear();
+    expect(await reconnectLast()).toBe("tcp://pi.local:9876");
+  });
+
+  it("keeps the last hub when a Bluetooth connection fails", async () => {
+    await tcpConnect("pi.local:9876");
+    invoke.mockRejectedValueOnce("Cannot reach bosun over Bluetooth.");
+    await expect(bluetoothConnect("B8:27:EB:00:00:01")).rejects.toBe("Cannot reach bosun over Bluetooth.");
+    invoke.mockClear();
+    expect(await reconnectLast()).toBe("tcp://pi.local:9876");
+  });
+
+  it("lists paired devices and opens Bluetooth settings through their commands", async () => {
+    const devices = [{ address: "B8:27:EB:00:00:01", name: "bosun", bosun: true }];
+    invoke.mockResolvedValueOnce(devices);
+    expect(await listBluetoothDevices()).toEqual(devices);
+    await openBluetoothSettings();
+    expect(invoke.mock.calls).toEqual([["bt_list_devices"], ["bt_open_settings"]]);
   });
 
   it("keeps the last successful address if a different hub fails to connect", async () => {

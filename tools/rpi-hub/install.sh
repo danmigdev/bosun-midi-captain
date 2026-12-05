@@ -34,7 +34,10 @@ for required in \
     tools/rpi-hub/udev/99-bosun-kiosk-input.rules \
     tools/rpi-hub/install-native-updater.sh tools/rpi-hub/udev/60-bosun-update.rules \
     tools/rpi-hub/pi-update/install_package.py \
-    tools/rpi-hub/systemd/bosun-pi-update.path tools/rpi-hub/systemd/bosun-pi-update.service; do
+    tools/rpi-hub/systemd/bosun-pi-update.path tools/rpi-hub/systemd/bosun-pi-update.service \
+    tools/rpi-hub/wifi/bosun_wifi.py tools/rpi-hub/systemd/bosun-wifi.path tools/rpi-hub/systemd/bosun-wifi.service \
+    tools/rpi-hub/systemd/bosun-hotspot.service tools/rpi-hub/hotspot/80-bosun-hotspot.conf \
+    tools/rpi-hub/hotspot/hostapd.conf.example; do
     if [[ ! -f "$REPO_ROOT/$required" ]]; then
         echo "Run the installer from a complete Bosun checkout; missing $required." >&2
         exit 1
@@ -53,12 +56,46 @@ for package in "${packages[@]}"; do
     fi
 done
 # A Pi without Internet access can still update when nothing is missing.
+apt_updated=0
 if ((${#missing[@]})); then
     echo "installing: ${missing[*]}"
     apt-get update -qq
+    apt_updated=1
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${packages[@]}"
 else
     echo "all required packages are installed; skipping apt-get"
+fi
+
+# Optional features: an offline Pi still installs and updates, and the feature
+# stays off until the installer runs again online. As for Chromium below, only
+# the network steps are time-limited.
+install_optional() {
+    local purpose="$1" package
+    shift
+    local missing=()
+    for package in "$@"; do
+        if [[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)" != installed ]]; then
+            missing+=("$package")
+        fi
+    done
+    ((${#missing[@]})) || return 0
+    echo "installing for $purpose: ${missing[*]}"
+    { ((apt_updated)) || timeout 120 apt-get update -qq; } || return 1
+    apt_updated=1
+    DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq --no-install-recommends \
+        --download-only "${missing[@]}" &&
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            --no-download "${missing[@]}"
+}
+# Editing from Android over Bluetooth (bosun_hub/bluetooth.py); without it the
+# hub serves the network only.
+if ! install_optional "Bluetooth editing" bluez python3-dbus-fast; then
+    echo "warning: Bluetooth packages were not installed; the app connects over the network only. Rerun this installer when the Pi is online." >&2
+fi
+# The Pi's own hotspot, chosen in the app (wifi/bosun_wifi.py); home Wi-Fi and
+# Wi-Fi off need only NetworkManager.
+if ! install_optional "the Wi-Fi hotspot" hostapd dnsmasq-base; then
+    echo "warning: hostapd and dnsmasq-base were not installed; the Pi cannot be a Wi-Fi hotspot. Rerun this installer when the Pi is online." >&2
 fi
 
 # On a Cortex-A53 (Raspberry Pi 3, Zero 2 W) Chromium must be linked around CPU
@@ -92,7 +129,8 @@ fi
 # Keep device access correct on upgrades too, not only when the account is
 # first created. Some distributions expose seatd through `seat`, while Debian
 # configures its socket for `video`; add every relevant group that exists.
-for group in audio video input render plugdev seat dialout; do
+# `bluetooth` lets the hub register its service with BlueZ over D-Bus.
+for group in audio video input render plugdev seat dialout bluetooth; do
     if getent group "$group" >/dev/null 2>&1; then
         usermod --append --groups "$group" "$HUB_USER"
     fi
@@ -157,6 +195,19 @@ install -o root -g root -m 0755 "$SRC/pi-update/install_package.py" /usr/local/l
 install -o root -g root -m 0644 "$SRC/systemd/bosun-pi-update.service" /etc/systemd/system/bosun-pi-update.service
 install -o root -g root -m 0644 "$SRC/systemd/bosun-pi-update.path" /etc/systemd/system/bosun-pi-update.path
 
+echo "== Wi-Fi from the app =="
+# The hub asks root's helper to switch wlan0 between hotspot, home Wi-Fi and
+# off. The hotspot pieces of hotspot/README.md go to a library directory: the
+# helper installs them when the hotspot is chosen, never this installer, so an
+# existing hotspot (or none) stays exactly as it is.
+install -o root -g root -m 0755 "$SRC/wifi/bosun_wifi.py" /usr/local/libexec/bosun-wifi
+install -o root -g root -m 0644 "$SRC/systemd/bosun-wifi.service" /etc/systemd/system/bosun-wifi.service
+install -o root -g root -m 0644 "$SRC/systemd/bosun-wifi.path" /etc/systemd/system/bosun-wifi.path
+install -d -o root -g root -m 0755 /usr/local/share/bosun-wifi
+install -o root -g root -m 0644 "$SRC/systemd/bosun-hotspot.service" /usr/local/share/bosun-wifi/bosun-hotspot.service
+install -o root -g root -m 0644 "$SRC/hotspot/80-bosun-hotspot.conf" /usr/local/share/bosun-wifi/80-bosun-hotspot.conf
+install -o root -g root -m 0644 "$SRC/hotspot/hostapd.conf.example" /usr/local/share/bosun-wifi/hostapd.conf.example
+
 bash "$SRC/install-native-updater.sh"
 systemctl daemon-reload
 udevadm control --reload
@@ -171,6 +222,24 @@ systemctl enable bosun-stage-watchdog.service
 # checks for an interrupted update at startup), never stop, start or restart it.
 systemctl enable bosun-pi-update.service
 systemctl enable --now bosun-pi-update.path
+# Only the trigger: the helper runs when the hub asks, and nothing here starts
+# or stops the hotspot.
+systemctl enable --now bosun-wifi.path
+
+# Raspberry Pi OS images start with the radios blocked by rfkill, and setting
+# the Wi-Fi country unblocks only Wi-Fi: Bluetooth editing needs the adapter
+# unblocked. systemd-rfkill keeps the state across restarts. A hardware block
+# cannot be lifted here; the hub then reports Bluetooth as blocked.
+for rfkill in /sys/class/rfkill/rfkill*; do
+    [[ -r "$rfkill/type" && "$(cat "$rfkill/type")" == bluetooth ]] || continue
+    [[ "$(cat "$rfkill/soft" 2>/dev/null || true)" == 1 ]] || continue
+    if echo 0 > "$rfkill/soft" 2>/dev/null; then
+        echo "unblocked Bluetooth (${rfkill##*/})"
+    else
+        echo "warning: could not unblock Bluetooth (${rfkill##*/}); the app connects over the network only." >&2
+    fi
+done
+
 systemctl restart bosun-hub.service
 systemctl restart bosun-midi.timer
 systemctl restart bosun-kiosk.service

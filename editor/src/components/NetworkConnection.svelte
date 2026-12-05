@@ -1,17 +1,29 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { discoverHubs, type DiscoveredHub } from "../lib/protocol";
+  import {
+    discoverHubs, listBluetoothDevices, openBluetoothSettings,
+    type BluetoothDevice, type DiscoveredHub,
+  } from "../lib/protocol";
+  import type { ConnectionMode } from "../lib/connection-settings";
 
   type Props = {
-    mode?: "usb" | "network";
+    mode?: ConnectionMode;
     host?: string;
     port?: string;
+    /** Paired Raspberry Pi selected for Bluetooth, and its display name. */
+    btAddress?: string;
+    btName?: string;
+    /** Offer the Bluetooth mode (Android). */
+    bluetooth?: boolean;
     busy?: boolean;
   };
   let {
     mode = $bindable("usb"),
     host = $bindable(""),
     port = $bindable("9876"),
+    btAddress = $bindable(""),
+    btName = $bindable(""),
+    bluetooth = false,
     busy = false,
   }: Props = $props();
 
@@ -78,6 +90,82 @@
     const name = hub.host.includes(":") ? `[${hub.host}]` : hub.host;
     return `${name}:${hub.tcp_port}`;
   }
+
+  // ---- Bluetooth: the phone's paired devices, read once per visit ----
+
+  let listing = $state(false);
+  let listed = $state(false);
+  let listError = $state("");
+  let devices = $state<BluetoothDevice[]>([]);
+  let listGeneration = 0;
+  let entryListed = false;
+
+  $effect(() => {
+    if (mode !== "bluetooth") {
+      entryListed = false;
+      untrack(() => {
+        listGeneration += 1;
+        listing = false;
+        listed = false;
+        listError = "";
+        devices = [];
+      });
+      return;
+    }
+    if (!busy && !entryListed) {
+      entryListed = true;
+      untrack(() => { void listPaired(); });
+    }
+  });
+
+  // Back from Android's Bluetooth settings (or the permission prompt): the
+  // newly paired Pi should appear without another tap.
+  $effect(() => {
+    if (mode !== "bluetooth") return;
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !busy) void listPaired();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  });
+
+  async function listPaired() {
+    if (busy || listing || mode !== "bluetooth") return;
+    const request = ++listGeneration;
+    listing = true;
+    listError = "";
+    try {
+      const found = await listBluetoothDevices();
+      if (destroyed || request !== listGeneration) return;
+      devices = found;
+    } catch (error) {
+      if (destroyed || request !== listGeneration) return;
+      devices = [];
+      listError = message(error);
+    } finally {
+      if (!destroyed && request === listGeneration) {
+        listing = false;
+        listed = true;
+      }
+    }
+  }
+
+  async function bluetoothSettings() {
+    try { await openBluetoothSettings(); } catch (error) { listError = message(error); }
+  }
+
+  function selectDevice(device: BluetoothDevice) {
+    btAddress = device.address;
+    btName = device.name;
+  }
+
+  // Native errors arrive as plain sentences; do not prefix them with "Error:".
+  function message(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  let savedMissing = $derived(listed && !listError && btAddress !== ""
+    && !devices.some(device => device.address === btAddress));
 </script>
 
 <div class="connection">
@@ -88,6 +176,11 @@
     <button type="button" aria-pressed={mode === "network"} disabled={busy} onclick={() => { mode = "network"; }}>
       Raspberry Pi (network)
     </button>
+    {#if bluetooth}
+      <button type="button" aria-pressed={mode === "bluetooth"} disabled={busy} onclick={() => { mode = "bluetooth"; }}>
+        Raspberry Pi (Bluetooth)
+      </button>
+    {/if}
   </div>
 
   {#if mode === "network"}
@@ -137,6 +230,46 @@
         {/each}
       </ul>
     {/if}
+  {:else if mode === "bluetooth" && bluetooth}
+    <p class="connection__hint">
+      Connect the MIDI Captain to the Raspberry Pi by USB. Pair this device with the Raspberry Pi in
+      Bluetooth settings, within 5 minutes of starting the Pi, then select it here.
+    </p>
+    <div class="connection__actions">
+      <button type="button" onclick={listPaired} disabled={busy || listing}>
+        {listing ? "Reading…" : "Refresh"}
+      </button>
+      <button type="button" onclick={bluetoothSettings} disabled={busy}>Bluetooth settings</button>
+    </div>
+    <div class="connection__status" role="status" aria-live="polite" aria-atomic="true">
+      {#if listing}
+        Reading paired devices…
+      {:else if listError}
+        <span class="connection__error">{listError}</span>
+      {:else if listed && devices.length === 0}
+        No paired devices. Pair the Raspberry Pi in Bluetooth settings, then return here.
+      {:else if savedMissing}
+        {btName || btAddress} is no longer paired. Pair it again, or select another device.
+      {:else if listed && !devices.some(device => device.bosun)}
+        Select your Raspberry Pi. Its Bosun service is confirmed when you connect.
+      {:else if listed}
+        Select the Raspberry Pi, then connect.
+      {/if}
+    </div>
+
+    {#if devices.length > 0}
+      <ul class="connection__hubs" aria-label="Paired Bluetooth devices">
+        {#each devices as device (device.address)}
+          <li>
+            <button type="button" disabled={busy} onclick={() => selectDevice(device)}
+              aria-pressed={btAddress === device.address}>
+              <span class="connection__hub-name">{device.name}</span>
+              <span class="connection__hub-address">{device.bosun ? "Bosun hub" : device.address}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {:else}
     <p class="connection__hint">Connect the MIDI Captain directly to this device by USB.</p>
   {/if}
@@ -166,6 +299,8 @@
   .connection__fields input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .connection__fields input:disabled { opacity: 0.5; }
   .connection__discovery { margin-top: 0.8rem; }
+  .connection__actions { display: flex; gap: 0.5rem; }
+  .connection__actions + .connection__status { margin-top: 0.5rem; }
   .connection__status { margin-top: 0.5rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
   .connection__error { display: block; color: var(--err); }
   .connection__hubs { padding: 0; margin: 0.65rem 0 0; list-style: none; display: grid; gap: 0.4rem; }

@@ -229,10 +229,20 @@ describe("App network connection", () => {
     await screen.findByTitle("Connected on tcp://192.168.1.72:9000");
     expect(screen.queryByRole("button", { name: /^Bridge (OFF|ON)$/ })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("BOSUN_CONNECTION")!)).toEqual({
-      mode: "network", host: "  192.168.1.72  ", port: "9000",
+      mode: "network", host: "  192.168.1.72  ", port: "9000", btAddress: "", btName: "",
     });
     expect(mocks.readNetworkBootstrap).toHaveBeenCalledOnce();
     expect(mocks.invoke.mock.calls.some(([name]) => name === "auto_connect")).toBe(false);
+  });
+
+  it("falls back to USB for a saved Bluetooth choice outside Android", async () => {
+    localStorage.setItem("BOSUN_CONNECTION", JSON.stringify({
+      mode: "bluetooth", host: "", port: "9876", btAddress: "B8:27:EB:00:00:01", btName: "bosun",
+    }));
+    await ready();
+    expect(screen.getByRole("button", { name: "USB", exact: true })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Raspberry Pi (Bluetooth)" })).not.toBeInTheDocument();
+    expect(mocks.invoke.mock.calls.some(([name]) => String(name).startsWith("bt_"))).toBe(false);
   });
 
   it.each([

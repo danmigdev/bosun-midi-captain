@@ -45,8 +45,8 @@ under its `--root` directory before starting it.
 ## Startup logo
 
 At power-on the TFT shows the startup logo for `tft.boot_logo_seconds`
-(device.json, 0..60, default 2; 0 disables it); any switch press skips it, MIDI
-traffic does not. The logo fills rows 0..199 and the firmware version is drawn
+(device.json, 0..60, default 2; 0 disables it); a new switch press skips it
+(a switch already held when it appears does not), MIDI traffic does not. The logo fills rows 0..199 and the firmware version is drawn
 below it. A custom logo is stored once for all profiles at
 `/config/boot_logo/tft.rgb565`: 240x200 RGB565 little-endian words, row-major,
 exactly 96,000 bytes. Without it (or when it cannot be read) the built-in Bosun
@@ -109,8 +109,8 @@ configured backlight:
 
 Reads and polling (`GET_*`, `LIST_*`, `STATS`, `LED_DUMP`, `PING`),
 `UPDATE_LOCK`, `SCREENSAVER_START`, unknown types and expression pedals never
-count. It never engages during the update lock or a startup logo or
-preview, and the idle time restarts when they end; the update lock takes over
+count. It never engages during the update lock or a startup logo, preview or
+notice, and the idle time restarts when they end; the update lock takes over
 an active screensaver and leaves it off.
 
 - `DEVICE_INFO.screensaver` is `true`.
@@ -124,6 +124,58 @@ an active screensaver and leaves it off.
   default the configured one) shows it now, even with minutes 0, replacing a
   startup logo; `invalid_request` for another effect, `update_lock` while
   locked.
+
+## Footswitch shortcuts
+
+Holding two footswitches together asks the host, normally the Raspberry Pi
+hub, for one of its functions. The settings live in device.json (per profile,
+like the screensaver's) and apply as soon as they are saved:
+
+```json
+"shortcuts": {"hold_seconds": 2, "bluetooth_pairing": [], "wifi_toggle": []}
+```
+
+- `hold_seconds`: an integer 1..10, default 2; anything else reads as 2.
+- `bluetooth_pairing`, `wifi_toggle`: `[]` (off, the default) or two
+  different switch names of the running model (`1 2 3 4 up A B C D down`;
+  Mini 6 `1 2 3 A B C`). Anything else is off. If both name the same pair,
+  only `bluetooth_pairing` applies.
+
+A shortcut fires when exactly its two switches, and no other, have been held
+for `hold_seconds`: once per hold (let one go to fire it again) and never
+during the update lock (a hold that meets the lock is spent until a switch is
+let go). The switches' own actions are not delayed, so their presses act as
+usual; pick switches whose press is harmless. When it fires, both gestures
+end: no long press, no short press on release (`long_press_alt`) and no
+pending single tap (`double_tap`); a momentary binding still sends its
+release and a latched one with `auto_momentary_on_hold` returns as after any
+hold that long. Both switches are then ignored until let go, so releasing
+them does nothing. Held from the screensaver, the waking presses are
+swallowed as usual and the hold still fires.
+
+- With a host session `{"type":"EVENT","id":null,"event":"shortcut","shortcut":"bluetooth_pairing"}`
+  (or `"wifi_toggle"`) is sent once, unsolicited, as soon as no reply is in
+  flight; a session reset drops one not yet sent.
+- Without a session nothing is sent and the TFT shows the notice
+  `Not connected` for 2 s.
+- `DEVICE_INFO.shortcuts` is `true`.
+
+The host emulator takes `--switch-port PORT` (0 picks a free one, announced
+as `SWITCHES tcp://127.0.0.1:PORT`): each line a client sends there is a
+decimal board switch mask (bits `1 2 3 4 up A B C D down`) held until the
+next line, and closing the connection lets every switch go.
+
+## Notices
+
+`SHOW_NOTICE {text, seconds?}` shows the startup logo frame with `text` (1..20
+printable ASCII characters, one line at the version's size) in place of the
+version for `seconds` (an integer 1..10, default 3) after the frame is drawn,
+then the layout returns. It answers `ACK`, `invalid_request` for other
+arguments and `update_lock` while locked. A new switch press ends it (a switch
+already held when it appears does not), a new notice or logo preview replaces
+it and the update lock takes it over. It is not activity: shown over the
+screensaver, the screensaver returns after it, and the press that wakes the
+screensaver also ends the notice.
 
 ## Build requirements
 

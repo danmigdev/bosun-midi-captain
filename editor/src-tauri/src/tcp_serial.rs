@@ -1,12 +1,13 @@
-// TCP-based serial backend for debugging without the physical pedal.
-// Uses the same AppState/inbox pattern as the serial module.
-// The serial commands (send_command, drain_inbox, etc.) check for an
-// active TCP stream and use it instead of the serial port.
+// Hub sessions: the line protocol over a byte stream to the Raspberry Pi hub
+// (TCP here, Bluetooth RFCOMM in bt_serial.rs on Android) or to a local
+// debugging bridge. Uses the same AppState/inbox pattern as the serial
+// module. The serial commands (send_command, drain_inbox, etc.) check for
+// an active hub session and use it instead of the serial port.
 //
-// After tcp_connect, a persistent reader thread reads from the socket,
+// After connecting, a persistent reader thread reads from the stream,
 // accumulates partial lines, pushes complete lines to the shared inbox,
 // and emits firmware-data-ready per batch -- exactly like the serial
-// backends do. tcp_send uses a cloned writer handle so the reader
+// backends do. hub_send uses a separate writer handle so the reader
 // thread can own the read half without contention.
 
 use std::io::{Read, Write};
@@ -23,7 +24,7 @@ use crate::serial::{AppState, PortInfo, SerialHandle};
 
 const MAX_INBOX_LINES: usize = 4096;
 const MAX_ACCUM_BYTES: usize = 1024 * 1024;
-static TCP_GENERATION: AtomicU64 = AtomicU64::new(0);
+static SESSION_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn push_bounded(q: &mut VecDeque<String>, line: String) {
     while q.len() >= MAX_INBOX_LINES { q.pop_front(); }
@@ -41,18 +42,19 @@ fn append_bounded(accum: &mut Vec<u8>, bytes: &[u8]) {
     accum.extend_from_slice(bytes);
 }
 
-/// Writer half of the TCP connection (cloned from the connect-time stream).
-/// The reader thread owns the original stream exclusively.
-pub static TCP_WRITER: LazyLock<Mutex<Option<TcpStream>>> =
+/// Writer half of the hub session: a clone of the TCP stream, or the
+/// Bluetooth link's writer, whose drop closes the link. The reader thread
+/// owns the read half exclusively.
+static SESSION_WRITER: LazyLock<Mutex<Option<Box<dyn Write + Send>>>> =
     LazyLock::new(|| Mutex::new(None));
 
-/// True while a TCP connection is active.
-pub fn tcp_active() -> bool {
-    TCP_WRITER.lock().map(|g| g.is_some()).unwrap_or(false)
+/// True while a hub session (TCP or Bluetooth) is active.
+pub fn hub_active() -> bool {
+    SESSION_WRITER.lock().map(|g| g.is_some()).unwrap_or(false)
 }
 
-pub fn tcp_send(line: &str) -> Result<(), String> {
-    let mut guard = TCP_WRITER.lock().map_err(|_| "lock poisoned")?;
+pub fn hub_send(line: &str) -> Result<(), String> {
+    let mut guard = SESSION_WRITER.lock().map_err(|_| "lock poisoned")?;
     let Some(ref mut stream) = *guard else {
         return Err("not connected".into());
     };
@@ -60,16 +62,16 @@ pub fn tcp_send(line: &str) -> Result<(), String> {
     if !data.ends_with('\n') {
         data.push('\n');
     }
-    stream.write_all(data.as_bytes()).map_err(|e| format!("tcp write: {}", e))?;
-    stream.flush().map_err(|e| format!("tcp flush: {}", e))?;
+    stream.write_all(data.as_bytes()).map_err(|e| format!("hub write: {}", e))?;
+    stream.flush().map_err(|e| format!("hub flush: {}", e))?;
     Ok(())
 }
 
-pub fn tcp_close() {
-    TCP_GENERATION.fetch_add(1, Ordering::AcqRel);
-    if let Ok(mut g) = TCP_WRITER.lock() {
-        *g = None;
-    }
+pub fn hub_close() {
+    SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);
+    // Drop outside the lock: closing a Bluetooth link may block briefly.
+    let writer = SESSION_WRITER.lock().ok().and_then(|mut g| g.take());
+    drop(writer);
 }
 
 #[tauri::command]
@@ -157,24 +159,30 @@ fn connect_stream(addr: &str) -> Result<TcpStream, String> {
     Err(format!("Cannot connect to TCP address '{addr}': {last_error}"))
 }
 
-fn sync_ping(stream: &mut TcpStream, timeout: Duration) -> Result<(), String> {
-    stream.set_read_timeout(Some(Duration::from_millis(50)))
-        .map_err(|e| format!("TCP read timeout: {e}"))?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))
-        .map_err(|e| format!("TCP write timeout: {e}"))?;
-    let sync_id = format!("__tcp_{}_{}", std::process::id(),
+/// Confirm the far end relays to a live Captain: send a correlated PING and
+/// wait for its ACK. `stream` must return from `read` regularly (a short
+/// read timeout, reported as WouldBlock/TimedOut) so `timeout` is honoured.
+/// `transport` names the link in errors ("TCP", "Bluetooth").
+pub(crate) fn sync_ping<S: Read + Write>(
+    stream: &mut S,
+    timeout: Duration,
+    transport: &str,
+) -> Result<(), String> {
+    // Never the hub's own `__hub_` id namespace: the Pi hub swallows those
+    // replies as its link keepalives (tools/rpi-hub/bosun_hub/link.py).
+    let sync_id = format!("__app_sync_{}_{}", std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos()).unwrap_or(0));
     let cmd = format!("{{\"type\":\"PING\",\"id\":\"{sync_id}\"}}\n");
-    stream.write_all(cmd.as_bytes()).map_err(|e| format!("TCP handshake write: {e}"))?;
-    stream.flush().map_err(|e| format!("TCP handshake flush: {e}"))?;
+    stream.write_all(cmd.as_bytes()).map_err(|e| format!("{transport} handshake write: {e}"))?;
+    stream.flush().map_err(|e| format!("{transport} handshake flush: {e}"))?;
 
     let deadline = Instant::now() + timeout;
     let mut buffer = [0u8; 4096];
     let mut accumulated = Vec::new();
     while Instant::now() < deadline {
         match stream.read(&mut buffer) {
-            Ok(0) => return Err("TCP connection closed before the Captain acknowledged PING".into()),
+            Ok(0) => return Err(format!("{transport} connection closed before the Captain acknowledged PING")),
             Ok(length) => {
                 append_bounded(&mut accumulated, &buffer[..length]);
                 while let Some(end) = accumulated.iter().position(|b| *b == b'\n') {
@@ -187,18 +195,18 @@ fn sync_ping(stream: &mut TcpStream, timeout: Duration) -> Result<(), String> {
                         Some("ACK") => return Ok(()),
                         Some("ERROR") => {
                             let reason = reply.get("error").and_then(|value| value.as_str()).unwrap_or("unknown error");
-                            return Err(format!("TCP hub rejected PING: {}", reason.chars().take(256).collect::<String>()));
+                            return Err(format!("{transport} hub rejected PING: {}", reason.chars().take(256).collect::<String>()));
                         }
-                        _ => return Err("TCP endpoint returned an unexpected response to PING".into()),
+                        _ => return Err(format!("{transport} endpoint returned an unexpected response to PING")),
                     }
                 }
             }
             Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock
                 | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => continue,
-            Err(error) => return Err(format!("TCP handshake read: {error}")),
+            Err(error) => return Err(format!("{transport} handshake read: {error}")),
         }
     }
-    Err("TCP connection opened, but the Captain did not acknowledge PING".into())
+    Err(format!("{transport} connection opened, but the Captain did not acknowledge PING"))
 }
 
 #[tauri::command]
@@ -210,13 +218,11 @@ pub async fn tcp_connect(addr: String, app: AppHandle) -> Result<(), String> {
     }).await.map_err(|e| format!("TCP connection task failed: {e}"))?
 }
 
-fn tcp_connect_blocking(
-    addr: String,
+/// Refuse while a live session exists; clear a dead one so a new session
+/// can start. Returns the locked handle slot for `start_session`.
+pub(crate) fn claim_session(
     state: &AppState,
-    app: AppHandle,
-) -> Result<(), String> {
-    #[cfg(not(target_os = "android"))]
-    let _operation = crate::usb_update::normal_operation()?;
+) -> Result<std::sync::MutexGuard<'_, Option<SerialHandle>>, String> {
     let mut guard = state.serial.lock().map_err(|_| "lock poisoned")?;
     if let Some(existing) = guard.as_ref() {
         if existing.is_alive() {
@@ -224,21 +230,52 @@ fn tcp_connect_blocking(
         }
         existing.stop_thread();
         *guard = None;
-        tcp_close();
+        hub_close();
     }
+    Ok(guard)
+}
+
+fn tcp_connect_blocking(
+    addr: String,
+    state: &AppState,
+    app: AppHandle,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    let _operation = crate::usb_update::normal_operation()?;
+    let mut guard = claim_session(state)?;
 
     let mut stream = connect_stream(&addr)?;
-    sync_ping(&mut stream, Duration::from_secs(8))?;
+    // The reader polls with this timeout so a stop is noticed promptly.
+    stream.set_read_timeout(Some(Duration::from_millis(50)))
+        .map_err(|e| format!("TCP read timeout: {e}"))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))
+        .map_err(|e| format!("TCP write timeout: {e}"))?;
+    sync_ping(&mut stream, Duration::from_secs(8), "TCP")?;
 
+    let writer = stream.try_clone()
+        .map_err(|e| format!("tcp clone: {}", e))?;
+    start_session(&mut guard, stream, Box::new(writer), format!("tcp://{addr}"), state, app);
+    Ok(())
+}
+
+/// After a successful handshake: install `writer` for hub_send and spawn the
+/// thread that reads lines from `reader` into the inbox until the session
+/// ends. `reader` must return from `read` regularly (see sync_ping).
+pub(crate) fn start_session<R: Read + Send + 'static>(
+    guard: &mut Option<SerialHandle>,
+    mut stream: R,
+    writer: Box<dyn Write + Send>,
+    #[cfg_attr(not(target_os = "android"), allow(unused_variables))] path: String,
+    state: &AppState,
+    app: AppHandle,
+) {
     if let Ok(mut inbox) = state.inbox.lock() {
         inbox.clear();
     }
 
-    // --- Sync succeeded: clone a writer, then spawn the reader thread ---
-    let writer = stream.try_clone()
-        .map_err(|e| format!("tcp clone: {}", e))?;
-    let generation = TCP_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-    *TCP_WRITER.lock().unwrap() = Some(writer);
+    let generation = SESSION_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    let previous = SESSION_WRITER.lock().ok().and_then(|mut slot| slot.replace(writer));
+    drop(previous);
 
     let stop = Arc::new(Mutex::new(false));
     let alive = Arc::new(AtomicBool::new(true));
@@ -249,7 +286,7 @@ fn tcp_connect_blocking(
 
     thread::spawn(move || {
         let mut accum = Vec::<u8>::with_capacity(8192);
-        let current = || TCP_GENERATION.load(Ordering::Acquire) == generation
+        let current = || SESSION_GENERATION.load(Ordering::Acquire) == generation
             && stop_for_thread.lock().map(|stop| !*stop).unwrap_or(false);
         loop {
             if !current() { break; }
@@ -298,14 +335,15 @@ fn tcp_connect_blocking(
             }
         }
         alive_for_thread.store(false, Ordering::Release);
-        if let Ok(mut writer) = TCP_WRITER.lock() {
-            if TCP_GENERATION.load(Ordering::Acquire) == generation { *writer = None; }
-        }
+        let ended = SESSION_WRITER.lock().ok().and_then(|mut writer| {
+            if SESSION_GENERATION.load(Ordering::Acquire) == generation { writer.take() } else { None }
+        });
+        drop(ended);
     });
 
     *guard = Some(SerialHandle {
         #[cfg(target_os = "android")]
-        path: format!("tcp://{}", addr),
+        path,
         stop,
         alive,
         #[cfg(target_os = "android")]
@@ -315,8 +353,6 @@ fn tcp_connect_blocking(
         #[cfg(not(target_os = "android"))]
         write_lock: Arc::new(Mutex::new(())),
     });
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -335,6 +371,66 @@ mod tests {
         {
             assert!(parse_endpoint(addr).is_err(), "{addr}");
         }
+    }
+
+    fn polled(stream: TcpStream) -> TcpStream {
+        stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        stream
+    }
+
+    /// A link like the Android Bluetooth bridge: reads time out (no data
+    /// yet) a few times, then deliver the far end's single reply.
+    struct FakeLink {
+        written: Vec<u8>,
+        timeouts: usize,
+        reply: Option<fn(&str) -> Vec<u8>>,
+    }
+
+    impl Read for FakeLink {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.timeouts > 0 {
+                self.timeouts -= 1;
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            let Some(reply) = self.reply.take() else {
+                thread::sleep(Duration::from_millis(5));
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            };
+            let ping: serde_json::Value = serde_json::from_slice(&self.written).unwrap();
+            let bytes = reply(ping["id"].as_str().unwrap());
+            buf[..bytes.len()].copy_from_slice(&bytes);
+            Ok(bytes.len())
+        }
+    }
+
+    impl Write for FakeLink {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.written.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+
+    fn link(timeouts: usize, reply: Option<fn(&str) -> Vec<u8>>) -> FakeLink {
+        FakeLink { written: Vec::new(), timeouts, reply }
+    }
+
+    #[test]
+    fn handshake_over_a_polled_link_waits_through_read_timeouts() {
+        let mut ok = link(5, Some(|id| format!("{{\"type\":\"ACK\",\"id\":\"{id}\"}}\n").into_bytes()));
+        sync_ping(&mut ok, Duration::from_secs(2), "Bluetooth").unwrap();
+        assert!(ok.written.ends_with(b"\n"));
+        // The Pi hub swallows replies to ids in its own namespace.
+        let ping: serde_json::Value = serde_json::from_slice(&ok.written).unwrap();
+        assert!(!ping["id"].as_str().unwrap().contains("__hub_"), "{ping}");
+
+        let mut closed = link(2, Some(|_| Vec::new()));
+        let error = sync_ping(&mut closed, Duration::from_secs(2), "Bluetooth").unwrap_err();
+        assert!(error.starts_with("Bluetooth connection closed"), "{error}");
+
+        let mut silent = link(0, None);
+        let error = sync_ping(&mut silent, Duration::from_millis(100), "Bluetooth").unwrap_err();
+        assert!(error.starts_with("Bluetooth connection opened, but"), "{error}");
     }
 
     fn test_server(response: impl FnOnce(&mut TcpStream, &str) + Send + 'static) -> (String, thread::JoinHandle<()>) {
@@ -363,16 +459,16 @@ mod tests {
             stream.write_all(&ack[split..]).unwrap();
             stream.write_all(b"\r\n").unwrap();
         });
-        let mut stream = connect_stream(&address).unwrap();
-        sync_ping(&mut stream, Duration::from_secs(2)).unwrap();
+        let mut stream = polled(connect_stream(&address).unwrap());
+        sync_ping(&mut stream, Duration::from_secs(2), "TCP").unwrap();
         server.join().unwrap();
     }
 
     #[test]
     fn eof_during_handshake_reports_closed_connection() {
         let (address, server) = test_server(|_, _| {});
-        let mut stream = connect_stream(&address).unwrap();
-        let error = sync_ping(&mut stream, Duration::from_secs(2)).unwrap_err();
+        let mut stream = polled(connect_stream(&address).unwrap());
+        let error = sync_ping(&mut stream, Duration::from_secs(2), "TCP").unwrap_err();
         assert!(error.contains("closed"), "{error}");
         server.join().unwrap();
     }
@@ -383,8 +479,8 @@ mod tests {
             let error = serde_json::json!({"type":"ERROR","id":id,"error":"link_down"});
             writeln!(stream, "{error}").unwrap();
         });
-        let mut stream = connect_stream(&address).unwrap();
-        let error = sync_ping(&mut stream, Duration::from_secs(2)).unwrap_err();
+        let mut stream = polled(connect_stream(&address).unwrap());
+        let error = sync_ping(&mut stream, Duration::from_secs(2), "TCP").unwrap_err();
         assert!(error.contains("link_down"), "{error}");
         server.join().unwrap();
     }

@@ -841,6 +841,7 @@ static void screensaver_protocol(void) {
         "{\"type\":\"LIST_PROFILES\"}", "{\"type\":\"STATS\"}", "{\"type\":\"LED_DUMP\"}",
         "{\"type\":\"GET_RIG_INFO\"}", "{\"type\":\"GET_KEMPER_IDENTITY\"}", "{\"type\":\"GET_SCREENSAVER\"}",
         "{\"type\":\"SCREENSAVER_START\",\"effect\":\"drift\"}", "{\"type\":\"UPDATE_LOCK\",\"seconds\":0}",
+        "{\"type\":\"SHOW_NOTICE\",\"text\":\"Wi-Fi on\"}", "{\"type\":\"SHOW_NOTICE\",\"text\":\"\"}",
         "{\"type\":\"HUB_INFO\"}", "{\"type\":\"PUT_SOMETHING\"}", "{\"type\":\"SET_ANYTHING\"}",
         "{\"type\":\"PING\",\"type\":\"PUT_GLOBAL\"}", "{bad", "{\"id\":\"no-type\"}"
     };
@@ -870,8 +871,98 @@ static void screensaver_protocol(void) {
         if (!woke) fprintf(stderr, "Did not wake on %s\n", changing[i]);
         assert(woke);
     }
-    protocol.logo_preview = false;
+    protocol.logo_preview = false; protocol.notice_seconds = 0;
     assert(bosun_config_put_device(&config, NULL, "{}", 2) == BOSUN_STORE_OK);
+}
+
+static const char shortcut_bluetooth[] = "{\"type\":\"EVENT\",\"id\":null,\"event\":\"shortcut\",\"shortcut\":\"bluetooth_pairing\"}\n";
+static const char shortcut_wifi[] = "{\"type\":\"EVENT\",\"id\":null,\"event\":\"shortcut\",\"shortcut\":\"wifi_toggle\"}\n";
+/* Ten ticks that send no shortcut frame. */
+static void no_shortcut(uint32_t now) {
+    for (unsigned i = 0; i < 10; ++i) { tick_is(now + i * 100, NULL); assert(!strstr(output, "shortcut")); }
+}
+static void notice_is(const char *text, unsigned seconds) {
+    assert(!strcmp(protocol.notice, text) && protocol.notice_seconds == seconds);
+    protocol.notice_seconds = 0; strcpy(protocol.notice, "unchanged");
+}
+static void shortcut_and_notice(void) {
+    bosun_runtime_init(&runtime, &config, send_midi, NULL);
+    bosun_protocol_init(&protocol, &runtime); bosun_protocol_session(&protocol, true);
+    request("{\"type\":\"GET_DEVICE_INFO\"}", "DEVICE_INFO");
+    assert(bosun_config_bool(&reply, 0, "shortcuts", false));
+    no_shortcut(1000);
+    /* Each fired shortcut goes out once, unsolicited, in shortcut order. */
+    protocol.shortcuts = 1u << BOSUN_SHORTCUT_BLUETOOTH_PAIRING;
+    tick_is(3000, shortcut_bluetooth); no_shortcut(3100);
+    protocol.shortcuts = 1u << BOSUN_SHORTCUT_WIFI_TOGGLE | 1u << BOSUN_SHORTCUT_BLUETOOTH_PAIRING;
+    tick_is(5000, shortcut_bluetooth); tick_is(5001, shortcut_wifi); no_shortcut(5100);
+    assert(!protocol.shortcuts);
+    /* A reply still draining, or a request still arriving, delays it: never
+     * lost and never inside another frame. */
+    const char ping[] = "{\"type\":\"PING\",\"id\":\"p\"}\n";
+    assert(bosun_protocol_feed(&protocol, (const uint8_t *)ping, sizeof ping - 1, 7000) == sizeof ping - 1);
+    protocol.shortcuts = 1u << BOSUN_SHORTCUT_WIFI_TOGGLE;
+    bosun_protocol_tick(&protocol, 7001); bosun_protocol_tick(&protocol, 7100);
+    static const char pong[] = "{\"type\":\"ACK\",\"id\":\"p\",\"fw\":\"" BOSUN_FIRMWARE_VERSION "\"}\n";
+    size_t length; const uint8_t *bytes = bosun_protocol_output(&protocol, &length);
+    assert(length == sizeof pong - 1 && !memcmp(bytes, pong, length));
+    bosun_protocol_consume_output(&protocol, 5);
+    bosun_protocol_tick(&protocol, 7200);
+    bytes = bosun_protocol_output(&protocol, &length);
+    assert(length == sizeof pong - 6 && !memcmp(bytes, pong + 5, length));
+    bosun_protocol_consume_output(&protocol, length);
+    assert(bosun_protocol_feed(&protocol, (const uint8_t *)"{\"type\":", 8, 7300) == 8);
+    bosun_protocol_tick(&protocol, 7400); (void)bosun_protocol_output(&protocol, &length); assert(!length);
+    assert(bosun_protocol_feed(&protocol, (const uint8_t *)"\"PING\",\"id\":\"q\"}\n", 17, 7500) == 17);
+    read_reply("ACK", "q");
+    tick_is(7600, shortcut_wifi); no_shortcut(7700);
+    /* A session reset drops what the old host never received. */
+    protocol.shortcuts = 3;
+    bosun_protocol_session(&protocol, false);
+    bosun_protocol_tick(&protocol, 9000); (void)bosun_protocol_output(&protocol, &length); assert(!length);
+    bosun_protocol_session(&protocol, true);
+    assert(!protocol.shortcuts); no_shortcut(9100);
+
+    /* SHOW_NOTICE: 1..20 printable ASCII characters, 1..10 seconds (3). */
+    strcpy(protocol.notice, "unchanged");
+    request("{\"type\":\"SHOW_NOTICE\",\"id\":\"n\",\"text\":\"Pairing open 5 min\",\"seconds\":4}", "ACK");
+    assert(!strcmp(output, "{\"type\":\"ACK\",\"id\":\"n\"}\n"));
+    notice_is("Pairing open 5 min", 4);
+    request("{\"type\":\"SHOW_NOTICE\",\"text\":\"Wi-Fi off\"}", "ACK"); notice_is("Wi-Fi off", 3);
+    request("{\"type\":\"SHOW_NOTICE\",\"text\":\"12345678901234567890\",\"seconds\":1}", "ACK");
+    notice_is("12345678901234567890", 1);
+    request("{\"type\":\"SHOW_NOTICE\",\"seconds\":10,\"text\":\" ~\\u0041\\\"\\\\\"}", "ACK"); notice_is(" ~A\"\\", 10);
+    static const char *const invalid[] = {
+        "", "\"text\":\"\"", "\"text\":\"123456789012345678901\"", "\"text\":5", "\"text\":null",
+        "\"text\":[\"Hi\"]", "\"text\":true", "\"text\":\"Line\\nbreak\"", "\"text\":\"Tab\\tbed\"",
+        "\"text\":\"Bell\\u0007\"", "\"text\":\"Del\\u007f\"", "\"text\":\"Caf\\u00e9\"", "\"text\":\"Caf\xc3\xa9\"",
+        "\"text\":\"Nul\\u0000\"", "\"Text\":\"Hi\"",
+        "\"text\":\"Hi\",\"seconds\":0", "\"text\":\"Hi\",\"seconds\":11", "\"text\":\"Hi\",\"seconds\":-1",
+        "\"text\":\"Hi\",\"seconds\":1.5", "\"text\":\"Hi\",\"seconds\":\"3\"", "\"text\":\"Hi\",\"seconds\":null",
+        "\"text\":\"Hi\",\"seconds\":true", "\"text\":\"Hi\",\"seconds\":4294967299"
+    };
+    char command[200];
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        snprintf(command, sizeof command, "{\"type\":\"SHOW_NOTICE\"%s%s}", *invalid[i] ? "," : "", invalid[i]);
+        request(command, "ERROR"); is_error("invalid_request");
+        assert(bosun_json_equal(&reply, bosun_json_get(&reply, 0, "of"), "SHOW_NOTICE"));
+        notice_is("unchanged", 0);
+    }
+    request("{\"type\":\"SHOW_NOTICE\",\"text\":\"A\",\"text\":\"B\"}", "ERROR"); is_error("invalid_json");
+    request("{\"type\":\"SHOW_NOTICE\",\"text\":\"A\",\"seconds\":2,\"seconds\":3}", "ERROR"); is_error("invalid_json");
+    notice_is("unchanged", 0);
+    /* Refused while the update lock is held, before its arguments are read;
+     * never activity and nothing else changes. */
+    uint32_t revision = config.revision, runtime_revision = runtime.revision;
+    protocol.activity = false;
+    request_at("{\"type\":\"UPDATE_LOCK\",\"seconds\":30}", "ACK", 20000);
+    request_at("{\"type\":\"SHOW_NOTICE\",\"id\":\"no\",\"text\":\"Hi\"}", "ERROR", 20001); is_error("update_lock");
+    request_at("{\"type\":\"SHOW_NOTICE\",\"text\":\"\"}", "ERROR", 20002); is_error("update_lock");
+    notice_is("unchanged", 0);
+    request_at("{\"type\":\"UPDATE_LOCK\",\"seconds\":0}", "ACK", 20003);
+    request_at("{\"type\":\"SHOW_NOTICE\",\"text\":\"Hi\"}", "ACK", 20004); notice_is("Hi", 3);
+    assert(!protocol.activity && config.revision == revision && runtime.revision == runtime_revision);
+    assert(!protocol.screensaver_start && !protocol.logo_preview && !protocol.shortcuts);
 }
 
 int main(void) {
@@ -1019,7 +1110,7 @@ int main(void) {
     full_catalog();
     monitor_events(); rig_info(); ui_events(); morph_control(); activate_switch(); update_lock();
     active_patch_profile_and_draft();
-    kemper_identity(); draft_limit(); startup_logo(); screensaver_protocol();
+    kemper_identity(); draft_limit(); startup_logo(); screensaver_protocol(); shortcut_and_notice();
     const char *stats = "{\"type\":\"STATS\"}\n";
     assert(bosun_protocol_feed(&protocol, (const uint8_t *)stats, strlen(stats), UINT32_MAX) == strlen(stats));
     read_reply("STATS", NULL); assert(strstr(output, "\"uptime_ms\":4294967295"));
@@ -1033,6 +1124,6 @@ int main(void) {
     put_logo(0, logo_image, 3, "ERROR"); is_error("storage_unavailable");
     request("{\"type\":\"REBOOT\",\"mode\":\"bootloader\"}", "ACK");
     assert(protocol.reboot_requested && protocol.reboot_bootloader);
-    puts("protocol: CRUD, manifest, exact bounds, storage failures, MIDI/UI events, auto-save/discard, binding callbacks, external rigs, backpressure, timeout/reboot/reconnect, startup logo upload, update lock, screensaver passed");
+    puts("protocol: CRUD, manifest, exact bounds, storage failures, MIDI/UI events, auto-save/discard, binding callbacks, external rigs, backpressure, timeout/reboot/reconnect, startup logo upload, update lock, screensaver, shortcuts, notice passed");
     return 0;
 }

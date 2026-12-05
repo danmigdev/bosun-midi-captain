@@ -91,6 +91,10 @@ void bosun_runtime_init(bosun_runtime_t *runtime, bosun_config_t *config,
 void bosun_runtime_set_hardware(bosun_runtime_t *runtime, const bosun_hardware_t *hardware);
 void bosun_runtime_tick(bosun_runtime_t *runtime, uint32_t now_ms,
     uint16_t pressed_mask, uint16_t expression1, uint16_t expression2);
+/* A footswitch shortcut took over these held switches (logical mask): their
+ * gestures end without pending outcomes (bosun_switch_cancel). The caller
+ * then reports them released, which the bindings see as an ordinary release. */
+void bosun_runtime_cancel_switches(bosun_runtime_t *runtime, uint16_t mask);
 void bosun_runtime_feed_midi(bosun_runtime_t *runtime, uint8_t port,
     const uint8_t *bytes, size_t length, uint32_t now_ms);
 void bosun_runtime_reset_midi_input(bosun_runtime_t *runtime, uint8_t port);

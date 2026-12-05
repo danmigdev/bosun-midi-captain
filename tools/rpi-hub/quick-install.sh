@@ -18,4 +18,5 @@ for service in bosun-hub.service bosun-midi.timer bosun-kiosk.service; do
 done
 printf '\nBosun ready. Connect Captain to the Pi; connect Kemper by supported USB or two-way MIDI DIN to Captain.\n'
 printf 'In Bosun choose Raspberry Pi (network), then Find Raspberry Pi.\n'
+printf 'Android without a network: pair the Pi in Bluetooth settings within 5 minutes, then choose Raspberry Pi (Bluetooth).\n'
 printf 'Stage in your browser: http://%s.local:8080/\n' "$(hostname -s)"

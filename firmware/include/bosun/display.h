@@ -8,6 +8,8 @@
 
 #define BOSUN_DISPLAY_LABELS 16u
 #define BOSUN_DISPLAY_GLYPHS 128u
+/* A notice is one line at scale 2: 20 cells of 12 px span the panel. */
+#define BOSUN_DISPLAY_NOTICE_CHARS 20u
 /* Global custom startup logo: rows 0..199 of the TFT, row-major RGB565
  * little-endian words. Absent or unreadable selects the built-in logo. */
 #define BOSUN_BOOT_LOGO_DIR "/config/boot_logo"
@@ -32,6 +34,7 @@ typedef struct {
     uint32_t config_revision, patch_revision, kemper_revision;
     uint32_t frame_ms, animation_started_ms, logo_ms, saver_ms, saver_seed;
     char hold_effect[129];
+    char notice[BOSUN_DISPLAY_NOTICE_CHARS + 1]; /* Shown instead of the version; empty for none. */
     uint16_t row, rotation, tuner_x, tuner_color, logo_duration, logo_run;
     int16_t saver_x, saver_y; /* Logo box origin while the screensaver shows. */
     uint8_t count, brightness, logo, saver, saver_phase, saver_level;
@@ -55,19 +58,23 @@ unsigned bosun_display_render(bosun_display_t *display, const bosun_config_t *co
  * after the frame completes. Context changes never end it; skip (a switch
  * press) does. Either way the layout returns with a full redraw. */
 void bosun_display_logo(bosun_display_t *display, uint16_t duration_ms);
+/* The same logo frame with text (its first BOSUN_DISPLAY_NOTICE_CHARS bytes)
+ * in place of the version, held duration_ms like a preview: skip ends it, a
+ * logo or another notice replaces it and the Updating frame takes it over. */
+void bosun_display_notice(bosun_display_t *display, const char *text, uint16_t duration_ms);
 void bosun_display_skip_logo(bosun_display_t *display);
 /* While active the logo frame shows "Updating" instead of the version, from
  * the next render, with no timeout; skip does not end it. Turning it off
  * ends any logo, including a preview requested meanwhile, with a full redraw. */
 void bosun_display_updating(bosun_display_t *display, bool active);
-/* True while a logo or the Updating frame owns the panel, and from init until
- * the first render has shown or skipped the startup logo. */
+/* True while a logo, a notice or the Updating frame owns the panel, and from
+ * init until the first render has shown or skipped the startup logo. */
 bool bosun_display_logo_active(const bosun_display_t *display);
 /* Shows BOUNCE, BREATHE or DRIFT from the next render on a black panel with
  * the startup logo (custom or built-in, no version); LEDs are not touched.
  * OFF ends it: the configured backlight and a full layout redraw return. A
- * different effect restarts from a cleared panel. A logo or the Updating frame
- * ends it. A render draws at most eight rows with one storage read each.
+ * different effect restarts from a cleared panel. A logo, a notice or the
+ * Updating frame ends it. A render draws at most eight rows with one storage read each.
  * Bounce: the half-size logo (2x2 average) moves and bounces off the edges.
  * Breathe: the full logo box, centered, with the backlight fading between
  * an eighth and all of the configured level. Drift: the half-size logo fades

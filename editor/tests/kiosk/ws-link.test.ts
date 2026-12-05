@@ -296,6 +296,60 @@ describe("ws-link", () => {
     expect(link.isConnected()).toBe(true);
   });
 
+  it("reports the Pi's radios from every HUB frame, only when they change", async () => {
+    const link = await freshLink();
+    const radios = vi.fn();
+    const reconnected = vi.fn();
+    link.on("hub-radios", ({ payload }) => radios(payload));
+    link.on("firmware-reconnected", reconnected);
+    link.start();
+    last()._open();
+    last()._msg(JSON.stringify({ type: "HUB", link: "up" }));
+    expect(radios).not.toHaveBeenCalled();
+    expect(link.radios).toEqual({ bluetooth: null, wifi: null });
+
+    const bluetooth = { pairing: 300, clients: 0 };
+    const hotspot = { mode: "hotspot", ssid: "Bosun-RPi3", clients: 0 };
+    last()._msg(JSON.stringify({ type: "HUB", link: "up", bluetooth, wifi: hotspot }));
+    last()._msg(JSON.stringify({ type: "HUB", link: "up", bluetooth, wifi: hotspot }));
+    // The Pi's radios do not depend on the Captain: down frames carry them too.
+    last()._msg(JSON.stringify({ type: "HUB", link: "down", bluetooth, wifi: hotspot }));
+    last()._msg(JSON.stringify({ type: "HUB", link: "down", bluetooth: { pairing: 280, clients: 1 }, wifi: hotspot }));
+    last()._msg(JSON.stringify({ type: "HUB", link: "up", update: { phase: "flashing", detail: "" },
+      bluetooth: { pairing: 280, clients: 1 } }));
+    // Malformed values: a Bluetooth object still means ready, an unknown mode is not up.
+    last()._msg(JSON.stringify({ type: "HUB", link: "up", bluetooth: { pairing: "x" }, wifi: { mode: "mesh" } }));
+    last()._msg(JSON.stringify({ type: "HUB", link: "up" }));
+    expect(radios.mock.calls).toEqual([
+      [{ bluetooth, wifi: hotspot }],
+      [{ bluetooth: { pairing: 280, clients: 1 }, wifi: hotspot }],
+      [{ bluetooth: { pairing: 280, clients: 1 }, wifi: null }],
+      [{ bluetooth: { pairing: 0, clients: 0 }, wifi: null }],
+      [{ bluetooth: null, wifi: null }],
+    ]);
+    expect(link.drain()).toEqual([]); // HUB frames never reach the firmware bus
+  });
+
+  it("clears the Pi's radios when the hub socket is lost", async () => {
+    const link = await freshLink();
+    const radios = vi.fn();
+    link.on("hub-radios", ({ payload }) => radios(payload));
+    link.start();
+    last()._open();
+    const wifi = { mode: "client", ssid: "HomeNet", clients: 0 };
+    last()._msg(JSON.stringify({ type: "HUB", link: "up", wifi }));
+    expect(link.radios).toEqual({ bluetooth: null, wifi });
+    last().close();
+    expect(link.radios).toEqual({ bluetooth: null, wifi: null });
+    expect(radios.mock.calls).toEqual([[{ bluetooth: null, wifi }], [{ bluetooth: null, wifi: null }]]);
+
+    // A Stage reopened while the Wi-Fi is up learns it from the first frame.
+    vi.advanceTimersByTime(600);
+    last()._open();
+    last()._msg(JSON.stringify({ type: "HUB", link: "up", wifi }));
+    expect(link.radios).toEqual({ bluetooth: null, wifi });
+  });
+
   it("honours a ?ws= override", async () => {
     (location as unknown as { search: string }).search = "?ws=ws://10.0.0.9:9999/";
     const link = await freshLink();

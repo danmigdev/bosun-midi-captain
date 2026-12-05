@@ -159,6 +159,9 @@ async def inspect(cdp, args, *, host, theme, width, height, scale, appearance, c
           return offsets.at(-1) - offsets[0] + 6;
         })()""") == 288
         assert not await cdp.evaluate("document.querySelector('.stage__expression svg') !== null")
+        # No Raspberry Pi radios in this fixture (USB App, plain preview): no
+        # status icons, so the header above is Stage's own layout.
+        assert not await cdp.evaluate("!!document.querySelector('.stage__radios')"), (host, 'radio icons')
         if not coarse:
             target = await cdp.evaluate("(() => {const r=document.querySelector('.stage__switch--active').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()")
             await cdp.command('Input.dispatchMouseEvent', {'type':'mouseMoved',**target})
@@ -175,7 +178,8 @@ async def inspect(cdp, args, *, host, theme, width, height, scale, appearance, c
         await wait_for(cdp, "!!document.querySelector('.theme-panel__sheet')", 'Appearance panel')
         await cdp.command('Input.dispatchMouseEvent', {'type':'mouseMoved','x':0,'y':0})
         result['settings'] = await snapshot(cdp, SETTINGS_SELECTORS)
-        assert len(result['settings']['.stage-select__trigger']) == 8
+        # The default font plus nine sections, Morph bar and Morph controls included.
+        assert len(result['settings']['.stage-select__trigger']) == 10, len(result['settings']['.stage-select__trigger'])
         assert await cdp.evaluate("[...document.querySelectorAll('.theme-panel__sections input[type=range]')].every(el => el.min === '0.1' && el.max === '5')")
         assert await cdp.evaluate("document.querySelectorAll('.theme-panel__corners input').length") == 1
         assert float(await cdp.evaluate("document.querySelector('.theme-panel__corners input').value")) == appearance.get('corners', .75)
@@ -232,7 +236,7 @@ async def run(args):
                 actual = await inspect(cdp,args,host='app',theme=theme,**kwargs)
                 for part in baseline:
                     compare(actual[part],baseline[part],(part,theme,kwargs))
-                print(f'PASS App/kiosk parity {width}x{height}, root {scale:g}, {theme}, Android={coarse}: full viewport, corners, 288px/24s beam, text-only VOL/WAH, 8 appearance selectors, bank dialog and X/Android Back exit',flush=True)
+                print(f'PASS App/kiosk parity {width}x{height}, root {scale:g}, {theme}, Android={coarse}: full viewport, corners, 288px/24s beam, text-only VOL/WAH, no radio icons, 10 appearance selectors, bank dialog and X/Android Back exit',flush=True)
         print('PASS all platform parity checks; isolated fixture, saved preferences preserved, zero device actions',flush=True)
     except BaseException as exc:
         error = exc

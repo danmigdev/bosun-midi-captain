@@ -588,8 +588,8 @@ pub async fn connect(
 
 #[tauri::command]
 pub async fn disconnect(state: State<'_, AppState>, _app: AppHandle) -> Result<(), String> {
-    if crate::tcp_serial::tcp_active() {
-        crate::tcp_serial::tcp_close();
+    if crate::tcp_serial::hub_active() {
+        crate::tcp_serial::hub_close();
     }
     let closing = {
         let mut guard = match state.serial.lock() {
@@ -618,8 +618,8 @@ pub async fn disconnect(state: State<'_, AppState>, _app: AppHandle) -> Result<(
 
 #[tauri::command]
 pub fn send_command(line: String, state: State<AppState>, _app: AppHandle) -> Result<(), String> {
-    if crate::tcp_serial::tcp_active() {
-        return crate::tcp_serial::tcp_send(&line);
+    if crate::tcp_serial::hub_active() {
+        return crate::tcp_serial::hub_send(&line);
     }
     // Check that we're connected.
     {

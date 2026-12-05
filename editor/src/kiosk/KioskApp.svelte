@@ -21,6 +21,7 @@
     type PatchSummary,
   } from "../lib/protocol";
   import { wsLink, type HubScreensaver, type HubUpdate } from "./ws-link";
+  import type { HubRadios } from "../lib/hub-radios";
   import { screensaverMotion } from "./screensaver";
   import bosunIcon from "../../src-tauri/icons/128x128@2x.png";
 
@@ -47,6 +48,8 @@
   let update = $state<HubUpdate | null>(null);
   // Set while the Captain's screensaver is on; the update screen covers it.
   let screensaver = $state<HubScreensaver | null>(null);
+  // The Pi's Bluetooth and Wi-Fi for Stage's status icons, from the hub's frames.
+  let radios = $state.raw<HubRadios>(wsLink.radios);
   let customLogoFailed = $state(false);
 
   const UPDATE_STEPS: Record<string, string> = {
@@ -233,6 +236,8 @@
     showUpdate(wsLink.update);
     offs.push(wsLink.on("hub-screensaver", ({ payload }) => showScreensaver(payload as HubScreensaver | null)));
     showScreensaver(wsLink.screensaver);
+    offs.push(wsLink.on("hub-radios", ({ payload }) => { radios = payload as HubRadios; }));
+    radios = wsLink.radios;
     // Capture on the window: a tap on the screensaver wakes it once the tap
     // is complete, and nothing underneath sees it.
     window.addEventListener("pointerdown", screensaverPointerDown, true);
@@ -401,6 +406,8 @@
     device={globalDevice}
     {connected}
     {patches}
+    bluetooth={radios.bluetooth}
+    wifi={radios.wifi}
     onExit={() => location.reload()}
   />
   {#if !connected && !update}

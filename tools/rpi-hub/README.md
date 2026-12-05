@@ -49,11 +49,12 @@ Each service should report `active`. Keep the Pi powered during a firmware updat
 
 ## Connect the app and browser
 
-To connect a phone directly to the Pi without a separate router, follow the
-[optional Wi-Fi hotspot setup](hotspot/README.md). It starts automatically after
-reboot and supports Android editing of the USB-connected Captain.
+To connect a phone directly to the Pi without a separate router, make the Pi a
+Wi-Fi hotspot in the app ([Wi-Fi from the app](#wi-fi-from-the-app)) or follow the
+[manual hotspot setup](hotspot/README.md). It starts automatically after reboot
+and supports Android editing of the USB-connected Captain.
 
-In Bosun Desktop or Android, select **Raspberry Pi (network) → Find Raspberry Pi** and choose your Pi. If discovery does not find it, enter its hostname and port `9876` manually.
+In Bosun Desktop or Android, select **Raspberry Pi (network) → Find Raspberry Pi** and choose your Pi. If discovery does not find it, enter its hostname and port `9876` manually. Android can also connect without a network, over [Bluetooth](#connect-android-over-bluetooth).
 
 Open `http://YOUR_PI_HOSTNAME:8080/` to use Stage from a browser on the same network. Replace `YOUR_PI_HOSTNAME` with your Pi's address. This page uses the connected pedal's live state and accepts Stage inputs.
 
@@ -67,6 +68,161 @@ If a firewall is enabled, allow these ports from your local network:
 | TCP 8081 | Live browser connection |
 
 Keep these services on your local network; they are not a public internet service.
+
+## Connect Android over Bluetooth
+
+Android can also edit the USB-connected Captain through the Pi over Bluetooth,
+without a shared network or hotspot. It uses the Pi's built-in Bluetooth
+(Pi 3, Pi 4, Pi 5, Zero 2 W) or a USB adapter supported by Linux. The app
+works as over the network; Stage in a browser and firmware updates still use
+the network.
+
+1. Start or restart the Pi. For five minutes after the hub has Bluetooth
+   ready, the Pi is visible to other devices and accepts new pairings.
+2. On Android, open **Bluetooth settings** and pair the Pi. It appears under
+   its hostname, for example **bosun**. Confirm the pairing prompt.
+3. In Bosun, choose **Raspberry Pi (Bluetooth)**, select the Pi (marked
+   **Bosun hub**) and choose **Connect**. Android 12 and later first ask to
+   allow **Nearby devices**. The app remembers the Pi and reconnects to it.
+
+   <img src="../../docs/ui-test-screenshots/app-bluetooth-connection.png" width="300"
+     alt="Android connection screen with Raspberry Pi (Bluetooth) selected and the paired Raspberry Pi marked Bosun hub">
+
+A paired phone connects at any time; after the five minutes, the Pi is no
+longer visible and accepts no new pairings. To pair another phone later, use the
+Bluetooth pairing [footswitch shortcut](#footswitch-shortcuts) or restart the Pi. Only paired devices can connect,
+over an encrypted link. Keep the phone within Bluetooth range of the Pi,
+typically about 10 m, less through walls or a crowd.
+
+Check that the hub serves Bluetooth:
+
+```bash
+journalctl -u bosun-hub.service -b --no-pager | grep -i bluetooth
+```
+
+It reports `Bluetooth editing on ...` and whether pairing is open, or why
+Bluetooth is unavailable; it retries by itself, for example while the adapter
+starts. The installer adds the `bluez` and `python3-dbus-fast` packages when
+the Pi is online and adds the `bosun` account to the `bluetooth` group, which
+lets the hub register its service with BlueZ. An offline Pi still installs and
+updates without them; rerun the installer when it is online.
+
+The hub accepts `--bluetooth-pairing-window SECONDS` (0 to 3600, default 300;
+0 never opens pairing) and `--no-bluetooth`. To use them on the Pi, run
+`sudo systemctl edit bosun-hub.service`, copy the `ExecStart=` line shown by
+`systemctl cat bosun-hub.service` under `[Service]` after an empty
+`ExecStart=` line, and append the option. Check the override after updates,
+as it replaces the installed command.
+
+Troubleshooting:
+
+- **The Pi is not listed on the phone:** the five minutes have passed. Use the
+  Bluetooth pairing shortcut, or restart the Pi, and pair again.
+- **Pairing fails after the phone forgot the Pi:** BlueZ refuses to pair again
+  with a phone it still knows. Remove the phone on the Pi, restart it and pair
+  within five minutes:
+  ```bash
+  sudo bluetoothctl devices Paired
+  sudo bluetoothctl remove AA:BB:CC:DD:EE:FF
+  sudo reboot
+  ```
+- **"Cannot reach ... over Bluetooth":** check that the Pi is on and in range
+  and runs this release, and that Bluetooth is not blocked:
+  `rfkill list bluetooth`, then `sudo rfkill unblock bluetooth` if needed.
+
+## Footswitch shortcuts
+
+Two Captain shortcuts act on the Pi. Both are off until you choose their
+switches in Bosun **Settings → Footswitch shortcuts**: then hold the two
+switches of a pair together, and no other switch, for the hold time (2 seconds
+by default). The switches' own actions still run when they are pressed, so pick
+switches whose press is harmless. The Captain's screen shows the result for a
+few seconds; without a connection to the Pi it shows `Not connected` and nothing
+changes.
+
+| Shortcut | The Pi | The Captain shows |
+| --- | --- | --- |
+| Bluetooth pairing | Opens the pairing window again: visible to phones and accepting new pairings for five minutes, as after a start. | `Pairing open 5 min`; `No Bluetooth` while the Pi's Bluetooth is not ready. |
+| Wi-Fi on/off | Turns its Wi-Fi off, or back on in the mode it had (hotspot or home Wi-Fi). | `Wi-Fi switching...` at once, then `Wi-Fi off` or `Wi-Fi on`; `Wi-Fi error` when that failed and the previous state was kept (or Wi-Fi cannot be changed on this Pi); `Wi-Fi busy` while another change runs. |
+
+![Settings section Footswitch shortcuts with Bluetooth pairing on A and B and Wi-Fi on/off on C and D](../../docs/ui-test-screenshots/settings-footswitch-shortcuts.png)
+
+Turning the Wi-Fi off disconnects everything that reaches the Pi over Wi-Fi,
+including phones on its hotspot. Ethernet and Bluetooth stay connected. With
+`--bluetooth-pairing-window 0` the pairing shortcut shows `Pairing disabled`.
+
+## Wi-Fi from the app
+
+Connected to the Pi over the network or Bluetooth, Bosun **Settings → Raspberry
+Pi Wi-Fi** shows how the Pi uses its Wi-Fi and changes it:
+
+- **Hotspot:** the Pi's own Wi-Fi network (name, password, country), for a phone
+  without a router; the Pi is then at `10.42.0.1`. This is the
+  [manual hotspot setup](hotspot/README.md), done for you.
+- **Home Wi-Fi:** the Pi joins an existing network (name, password).
+- **Off.**
+
+![Settings section Raspberry Pi Wi-Fi with the hotspot selected](../../docs/ui-test-screenshots/settings-pi-wifi.png)
+
+Names are 1 to 32 bytes, passwords 8 to 63 ASCII characters, the country is the
+two-letter code of where the Pi is used. Leave the password empty to keep the
+one stored for that hotspot or network. The hotspot needs `hostapd` and
+`dnsmasq-base`, which the installer adds when the Pi is online; home Wi-Fi and
+off need only NetworkManager, which Raspberry Pi OS includes.
+
+A change takes from a few seconds to about a minute. When the new setting does
+not work (wrong password, network not in range, hotspot not starting), the Pi
+goes back to the previous one and the app shows why. The device you edit from
+loses its connection when it reaches the Pi over the Wi-Fi being changed;
+reconnect afterwards, or use Ethernet or Bluetooth to follow the change.
+
+The first change detects how the Pi is set up: a hotspot made with the manual
+guide is recognized and kept as it is, and so is a network chosen in Raspberry
+Pi Imager. Ethernet is never changed.
+
+How it works: the hub writes the request to `/var/lib/bosun-hub/wifi`. The root
+service `bosun-wifi.path` runs `/usr/local/libexec/bosun-wifi`, which removes
+the request as soon as it has read it, checks it again and switches `wlan0`:
+NetworkManager's connection `bosun-wifi` for home Wi-Fi; `bosun-hotspot.service`
+(hostapd with `/etc/hostapd/bosun.conf`) and the NetworkManager bridge
+`bosun-ap` for the hotspot. The result, without passwords, is in
+`/var/lib/bosun-wifi/status.json` and `journalctl -u bosun-wifi.service`. The
+mode is kept in `/etc/bosun/wifi.json`; passwords only in
+`/etc/hostapd/bosun.conf` and NetworkManager, both readable by root only.
+
+### Recovery
+
+When the Pi cannot be reached after a Wi-Fi change:
+
+- connect over Ethernet or, from Android, over Bluetooth, and choose another
+  mode in the app;
+- or turn the Wi-Fi off and on with the Wi-Fi shortcut, which returns to the
+  mode the Pi had before it was turned off;
+- or, in a terminal on the Pi (keyboard and HDMI, or SSH over Ethernet), check
+  the last change:
+  ```bash
+  journalctl -u bosun-wifi.service -n 50 --no-pager
+  cat /var/lib/bosun-wifi/status.json
+  ```
+  To return to the hotspot by hand:
+  ```bash
+  sudo nmcli radio wifi on
+  sudo install -m 644 /usr/local/share/bosun-wifi/80-bosun-hotspot.conf /etc/NetworkManager/conf.d/
+  sudo nmcli general reload conf
+  sudo systemctl enable bosun-hotspot.service
+  sudo systemctl restart bosun-hotspot.service
+  ```
+  To return to home Wi-Fi by hand:
+  ```bash
+  sudo systemctl disable --now bosun-hotspot.service
+  sudo rm -f /etc/NetworkManager/conf.d/80-bosun-hotspot.conf
+  sudo nmcli general reload conf
+  sudo nmcli device set wlan0 managed yes
+  sudo nmcli radio wifi on
+  sudo nmcli connection up bosun-wifi
+  ```
+  After a change by hand, run `sudo rm /etc/bosun/wifi.json`: the next change
+  from the app or the shortcut detects the setup again.
 
 ## HDMI display
 
@@ -236,6 +392,14 @@ tap on Stage wakes both, and does nothing else. The hub asks the Captain for its
 screensaver whenever it connects, so a Stage opened meanwhile shows it at once.
 The "Updating" screen takes priority.
 
+Beside its **X** button, Stage shows the Pi's own radios as small status icons:
+Bluetooth while the hub serves it (green while an app is connected over
+Bluetooth, with the minutes left while pairing is open, for example **4m**), and
+the hotspot or the home Wi-Fi while it is up. The hub sends Stage every change
+at once and checks the Wi-Fi every 30 seconds; Desktop and Android show the same
+icons on a Pi connection. See
+[Bluetooth and Wi-Fi icons](../../docs/stage-instrument-display.md#bluetooth-and-wi-fi-icons).
+
 The Pi hides its cursor when no mouse is connected and restores it when a mouse
 is plugged in. Touchscreen input remains available without a mouse cursor.
 
@@ -279,7 +443,7 @@ them. That service:
 2. unpacks a private copy, accepting only plain files and directories within
    size limits;
 3. saves the installed release (`/opt/bosun-hub`, the Bosun units and udev rules,
-   `/usr/local/libexec/bosun-*` and the trust anchor), runs `quick-install.sh`
+   `/usr/local/libexec/bosun-*`, `/usr/local/share/bosun-*` and the trust anchor), runs `quick-install.sh`
    and checks that the hub, kiosk and MIDI timer are active and that the hub
    reports the new version;
 4. restores the saved release and restarts the services when any step fails.

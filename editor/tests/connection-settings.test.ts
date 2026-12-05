@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { networkAddress, readConnectionSettings, saveConnectionSettings } from "../src/lib/connection-settings";
+import {
+  isHubEndpoint, networkAddress, readConnectionSettings, saveConnectionSettings,
+} from "../src/lib/connection-settings";
+
+const none = { btAddress: "", btName: "" };
 
 describe("network connection settings", () => {
   it("remembers the selected connection and Raspberry address across launches", () => {
-    expect(readConnectionSettings()).toEqual({ mode: "usb", host: "", port: "9876" });
-    const settings = { mode: "network" as const, host: "192.168.1.91", port: "9876" };
+    expect(readConnectionSettings()).toEqual({ mode: "usb", host: "", port: "9876", ...none });
+    const settings = { mode: "network" as const, host: "192.168.1.91", port: "9876", ...none };
     saveConnectionSettings(settings);
     expect(readConnectionSettings()).toEqual(settings);
     saveConnectionSettings({ ...settings, mode: "usb" });
@@ -16,8 +20,33 @@ describe("network connection settings", () => {
     expect(readConnectionSettings().mode).toBe("usb");
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
-    expect(() => saveConnectionSettings({ mode: "network", host: "pi.local", port: "9876" })).not.toThrow();
+    expect(() => saveConnectionSettings({ mode: "network", host: "pi.local", port: "9876", ...none })).not.toThrow();
     expect(readConnectionSettings().mode).toBe("usb");
+  });
+
+  it("remembers the paired Raspberry Pi chosen for Bluetooth", () => {
+    const settings = { mode: "bluetooth" as const, host: "", port: "9876",
+      btAddress: "B8:27:EB:00:00:01", btName: "bosun" };
+    saveConnectionSettings(settings);
+    expect(readConnectionSettings()).toEqual(settings);
+    // Settings saved before Bluetooth existed still load.
+    localStorage.setItem("BOSUN_CONNECTION", JSON.stringify({ mode: "network", host: "pi.local", port: "9876" }));
+    expect(readConnectionSettings()).toEqual({ mode: "network", host: "pi.local", port: "9876", ...none });
+  });
+
+  it.each(["b8:27:eb:00:00:01", "B8:27:EB:00:00", "../../etc", 42])(
+    "drops a malformed saved Bluetooth address %s with its name", (btAddress) => {
+      localStorage.setItem("BOSUN_CONNECTION", JSON.stringify({
+        mode: "bluetooth", host: "", port: "9876", btAddress, btName: "bosun" }));
+      expect(readConnectionSettings()).toEqual({ mode: "bluetooth", host: "", port: "9876", ...none });
+    });
+
+  it("treats network and Bluetooth sessions as going through the Pi hub", () => {
+    expect(isHubEndpoint("tcp://pi.local:9876")).toBe(true);
+    expect(isHubEndpoint("bt://B8:27:EB:00:00:01")).toBe(true);
+    expect(isHubEndpoint("COM7")).toBe(false);
+    expect(isHubEndpoint("usb-data")).toBe(false);
+    expect(isHubEndpoint("")).toBe(false);
   });
 
   it.each([

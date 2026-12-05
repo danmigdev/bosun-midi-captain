@@ -13,13 +13,14 @@ Head/Rack/Stage.
 
 **Stage** shows rig names, effect states, a tuner and Morph controls on a phone,
 tablet, computer or Raspberry Pi display. Android and Desktop can also handle
-the MIDI bridge; a Pi shares the Captain connection across the local network.
+the MIDI bridge; a Pi shares the Captain connection across the local network,
+and with Android over Bluetooth.
 
 [Download](#download-and-install) · [Setup and FAQ](docs/first-setup.md) ·
 [Connections](#connections) · [Editor](#configure-your-sounds) ·
 [Stage](#stage) · [Bosun Stand](#bosun-stand) · [Firmware updates](#update-firmware)
 
-![Bosun Stage on Raspberry Pi showing the current rig, bank and effect switches](docs/ui-test-screenshots/stage_vnc.png)
+![Bosun Stage on Raspberry Pi showing the current rig, bank, effect switches and the Pi's Bluetooth and hotspot icons](docs/ui-test-screenshots/stage_vnc.png)
 
 ## Download and install
 
@@ -57,8 +58,52 @@ available.
 For a Pi connection, choose **Raspberry Pi (network) → Find Raspberry Pi →
 Connect** in Desktop or Android. Use the Pi's hostname/IP and port `9876` if
 discovery is unavailable. Stage opens in a browser at
-`http://YOUR_PI_HOSTNAME:8080/`. For use without a router, configure the
-[Pi hotspot](tools/rpi-hub/hotspot/README.md).
+`http://YOUR_PI_HOSTNAME:8080/`.
+
+Without a router, Android can still reach the Pi:
+
+- **Bluetooth:** pair the Pi in Android's Bluetooth settings within five
+  minutes of starting it, or after the pairing footswitch shortcut, then
+  choose **Raspberry Pi (Bluetooth)**, select the Pi and **Connect**. See
+  [Bluetooth for Android](tools/rpi-hub/README.md#connect-android-over-bluetooth).
+- **Pi hotspot:** the Pi runs its own Wi-Fi network. Set it up, or switch the
+  Pi to your home Wi-Fi, in **Settings → Raspberry Pi Wi-Fi** while connected
+  to the Pi.
+
+<img src="docs/ui-test-screenshots/app-bluetooth-connection.png" width="300"
+  alt="Android connection screen with Raspberry Pi (Bluetooth) selected and the paired Raspberry Pi marked Bosun hub">
+
+### Raspberry Pi Wi-Fi from the app
+
+Connected to the Pi over the network or Bluetooth, **Settings → Raspberry Pi
+Wi-Fi** shows how the Pi's Wi-Fi is set up and changes it:
+
+- **Hotspot:** the Pi's own network, with its name, password and country.
+- **Home Wi-Fi:** the Pi joins an existing network.
+- **Off:** no Wi-Fi; Ethernet and Bluetooth keep working.
+
+Leave the password empty to keep the current one. A change that fails, such as
+a wrong home Wi-Fi password, returns the Pi to its previous Wi-Fi. A phone
+connected through the Wi-Fi being changed loses its connection: reconnect it
+over the new network or over Bluetooth.
+
+![Settings section Raspberry Pi Wi-Fi with the hotspot selected](docs/ui-test-screenshots/settings-pi-wifi.png)
+
+### Footswitch shortcuts
+
+**Settings → Footswitch shortcuts** assigns two switches to each of these
+actions on a Captain connected to a Pi. Hold both switches together for the
+hold time (2 seconds by default):
+
+- **Bluetooth pairing:** the Pi accepts new phones for five minutes again.
+- **Wi-Fi on/off:** turns the Pi's Wi-Fi off, or back on as it was set up.
+
+The Captain's screen confirms the result, for example **Pairing open 5 min**
+or **Wi-Fi off**. Both shortcuts are off until you choose their switches. The
+two switches also run their own press actions, so pick two whose press is
+harmless; actions that would follow, such as a long press, are cancelled.
+
+![Settings section Footswitch shortcuts with Bluetooth pairing on A and B and Wi-Fi on/off on C and D](docs/ui-test-screenshots/settings-footswitch-shortcuts.png)
 
 ## Set up the pedal
 

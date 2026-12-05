@@ -34,6 +34,11 @@ typedef struct {
 void bosun_switch_init(bosun_switch_fsm *fsm, const bosun_switch_config *config);
 /* Reset preserves a held switch's consumed long press across patch reloads. */
 void bosun_switch_reset(bosun_switch_fsm *fsm);
+/* Ends the current gesture without its pending outcomes: no long press and no
+ * short press on release (long_press_alt), no single tap (double_tap). The
+ * edges still arrive, so a momentary sends its release and a latched switch
+ * with auto_momentary_on_hold returns as after any hold. Latched state stays. */
+void bosun_switch_cancel(bosun_switch_fsm *fsm);
 /* raw_high is the pull-up level: false means pressed. now_ms may wrap. */
 bosun_switch_result bosun_switch_poll(bosun_switch_fsm *fsm, uint32_t now_ms,
     bool raw_high, bosun_switch_mode mode);

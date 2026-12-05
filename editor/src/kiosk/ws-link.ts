@@ -13,7 +13,14 @@
 // While the hub updates the Captain's firmware they also carry
 // `"update": {"phase", "detail"}` (reported as `hub-update`), and while
 // the Captain's screensaver is on, `up` frames carry
-// `"screensaver": {"effect"}` (reported as `hub-screensaver`).
+// `"screensaver": {"effect"}` (reported as `hub-screensaver`). Every frame
+// also describes the Pi's own radios for Stage's status icons: `bluetooth`
+// while its Bluetooth service is ready, `wifi` while its Wi-Fi is up
+// (lib/hub-radios.ts; reported as `hub-radios`).
+
+import {
+  NO_RADIOS, parseHubRadios, sameHubBluetooth, sameHubWifi, type HubRadios,
+} from "../lib/hub-radios";
 
 type Handler = (event: { payload: unknown }) => void;
 
@@ -70,6 +77,8 @@ class WsLink {
   update: HubUpdate | null = null;
   /** Cleared when the socket drops: without the hub, Stage cannot know it. */
   screensaver: HubScreensaver | null = null;
+  /** The Pi's Bluetooth and Wi-Fi; cleared when the socket drops, like the screensaver. */
+  radios: HubRadios = NO_RADIOS;
 
   start(): void {
     if (this.wantOpen) return;
@@ -117,6 +126,7 @@ class WsLink {
       this.linkUp = false;
       this.ws = null;
       this.showScreensaver(null);
+      this.showRadios(NO_RADIOS);
       if (this.wantOpen) {
         this.emit("firmware-disconnected");
         this.scheduleReopen(generation);
@@ -157,6 +167,8 @@ class WsLink {
       }
       // Present only while the screensaver is on; a lost Captain link is off.
       this.showScreensaver(obj.link === "up" ? parseScreensaver(obj.screensaver) : null);
+      // The Pi's radios do not depend on the Captain: every frame has them.
+      this.showRadios(parseHubRadios(obj));
       // The hub refuses Stage's requests while it updates the Captain. Stay
       // down until the frame without `update`, whose "up" then resyncs Stage
       // like any reconnect.
@@ -175,6 +187,13 @@ class WsLink {
     if (next?.effect === this.screensaver?.effect) return;
     this.screensaver = next;
     this.emit("hub-screensaver", next);
+  }
+
+  private showRadios(next: HubRadios): void {
+    if (sameHubBluetooth(next.bluetooth, this.radios.bluetooth)
+        && sameHubWifi(next.wifi, this.radios.wifi)) return;
+    this.radios = next;
+    this.emit("hub-radios", next);
   }
 
   // -- surface used by the tauri-core / tauri-event shims ---------------
@@ -233,6 +252,7 @@ class WsLink {
     this.linkUp = false;
     this.update = null;
     this.screensaver = null;
+    this.radios = NO_RADIOS;
     this.backoffStep = 0;
     this.wantOpen = false;
   }

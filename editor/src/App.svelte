@@ -15,7 +15,7 @@
   import NetworkConnection from "./components/NetworkConnection.svelte";
   import { readNetworkBootstrap } from "./lib/network-bootstrap";
   import {
-    readConnectionSettings, saveConnectionSettings, networkAddress, type ConnectionMode,
+    readConnectionSettings, saveConnectionSettings, networkAddress, isHubEndpoint, type ConnectionMode,
   } from "./lib/connection-settings";
   import { detectPedal } from "./lib/installer";
   import { readSavedTheme, saveTheme, type Theme } from "./lib/theme";
@@ -35,6 +35,9 @@
   import DeviceImport from "./components/DeviceImport.svelte";
   import SetlistView from "./components/SetlistView.svelte";
   import StageView from "./components/StageView.svelte";
+  import {
+    NO_RADIOS, queryHubRadios, RADIO_POLL_ID_PREFIX, sameHubBluetooth, sameHubWifi, type HubRadios,
+  } from "./lib/hub-radios";
   import { IS_ANDROID } from "./lib/platform";
   import {
     bundledPiUpdate, bundledUpdateManifest, hubInfo, hubSupportsUnifiedUpdate, isTerminalUpdate,
@@ -55,6 +58,7 @@
     isConnected,
     listPorts,
     tcpConnect,
+    bluetoothConnect,
     midiBridgeStart,
     midiBridgeStop,
     midiBridgeStatus,
@@ -87,12 +91,23 @@
   let connectedPortName = $state<string>("");
   let manualMode = $state(false);
   const savedConnection = readConnectionSettings();
-  let connectionMode = $state<ConnectionMode>(savedConnection.mode);
+  // Bluetooth to the Pi is Android-only; elsewhere a saved choice falls back to USB.
+  let connectionMode = $state<ConnectionMode>(
+    savedConnection.mode === "bluetooth" && !IS_ANDROID ? "usb" : savedConnection.mode);
   let networkHost = $state(savedConnection.host);
   let networkPort = $state(savedConnection.port);
-  let networkSession = $derived(connectedPortName.startsWith("tcp://"));
+  let btAddress = $state(savedConnection.btAddress);
+  let btName = $state(savedConnection.btName);
+  // Through the Raspberry Pi hub (network or Bluetooth): the Pi owns the
+  // Captain's USB and the Kemper MIDI, and offers its own features.
+  let networkSession = $derived(isHubEndpoint(connectedPortName));
+  /** The selected connection has somewhere to go without asking the user. */
+  let connectionTarget = $derived(connectionMode === "usb"
+    || (connectionMode === "network" ? networkHost.trim() !== "" : btAddress !== ""));
   $effect(() => {
-    saveConnectionSettings({ mode: connectionMode, host: networkHost, port: networkPort });
+    saveConnectionSettings({
+      mode: connectionMode, host: networkHost, port: networkPort, btAddress, btName,
+    });
   });
   let busy = $state(false);
   let error = $state<string>("");
@@ -216,7 +231,7 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  let deviceInfo = $state<(FirmwareIdentity & { device: string; bank: number; slot: number; profile?: string; stage_input?: boolean; boot_logo?: "custom" | "default"; screensaver?: boolean; hardware: HardwareLayout }) | null>(null);
+  let deviceInfo = $state<(FirmwareIdentity & { device: string; bank: number; slot: number; profile?: string; stage_input?: boolean; boot_logo?: "custom" | "default"; screensaver?: boolean; shortcuts?: boolean; hardware: HardwareLayout }) | null>(null);
   // The connected pedal's switch layout. Kept across the transient
   // deviceInfo resets (reconnect, resync, profile switch) so a Mini 6 never
   // flashes the 10-switch layout while DEVICE_INFO is re-read.
@@ -428,6 +443,8 @@
     if (connected) {
       if (connectionMode === "network" && networkHost.trim()) {
         try { connectedPortName = `tcp://${networkAddress(networkHost, networkPort)}`; } catch {}
+      } else if (connectionMode === "bluetooth" && btAddress) {
+        connectedPortName = `bt://${btAddress}`;
       }
       // Re-fetch the world (after HMR, after a fresh window, after Tauri
       // restart that kept the serial handle alive somehow).
@@ -439,7 +456,7 @@
     // for the pedal and attach if found. Stays quiet when no pedal is plugged
     // in (no error toast) - the user can still connect manually. The watchdog
     // starts automatically via the `connected` $effect below.
-    if (!usbLocked && !connected && (connectionMode === "network" || !manualMode) && (connectionMode === "usb" || networkHost.trim())) {
+    if (!usbLocked && !connected && (connectionMode !== "usb" || !manualMode) && connectionTarget) {
       busy = true;
       try {
         connectedPortName = await connectSelected();
@@ -555,7 +572,7 @@
       if (state === "background") {
         saveSessionState({ _page: page });
       }
-      if (state === "active" && !connected && !busy && (connectionMode === "network" || !manualMode)) {
+      if (state === "active" && !connected && !busy && (connectionMode !== "usb" || !manualMode) && connectionTarget) {
         // Came back to foreground - try to reconnect silently.
         // Don't show errors if the pedal isn't plugged in.
         busy = true;
@@ -926,6 +943,11 @@
       await tcpConnect(addr);
       return `tcp://${addr}`;
     }
+    if (connectionMode === "bluetooth") {
+      if (!btAddress) throw new Error("Select the Raspberry Pi among the paired devices.");
+      await bluetoothConnect(btAddress);
+      return `bt://${btAddress}`;
+    }
     if (manualMode) {
       if (!selectedPort) throw new Error("Pick a USB port first.");
       await connect(selectedPort);
@@ -1077,6 +1099,37 @@
   $effect(() => {
     if ((page !== "patches" && page !== "stage") || !connected) return;
     void cmd.listPatches();
+  });
+
+  // The Raspberry Pi's Bluetooth and Wi-Fi for Stage's status icons. A Pi
+  // session gets no hub status frames, so Stage asks HUB_INFO now and every
+  // few seconds while it shows; never over USB. Quiet: refusals and timeouts
+  // only hide the icons (no toast, no log lines), and a hub that cannot
+  // report its radios is not asked again until Stage is opened again.
+  const RADIO_POLL_MS = 5000;
+  let hubRadios = $state.raw<HubRadios>(NO_RADIOS);
+  let radioPollSeq = 0;
+  $effect(() => {
+    const endpoint = connectedPortName;
+    if (page !== "stage" || !connected || !networkSession || !endpoint) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      const radios = await queryHubRadios(sendAndAwait, `${RADIO_POLL_ID_PREFIX}${++radioPollSeq}`);
+      if (stopped) return;
+      const next = radios ?? NO_RADIOS;
+      // Keep the same objects while nothing changed (Stage re-reads a new one).
+      if (!sameHubBluetooth(next.bluetooth, hubRadios.bluetooth) || !sameHubWifi(next.wifi, hubRadios.wifi)) {
+        hubRadios = next;
+      }
+      if (radios !== null) timer = setTimeout(poll, RADIO_POLL_MS);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      hubRadios = NO_RADIOS;
+    };
   });
 
 
@@ -1235,6 +1288,7 @@
           stage_input: msg.stage_input === true,
           boot_logo: msg.boot_logo === "custom" || msg.boot_logo === "default" ? msg.boot_logo : undefined,
           screensaver: msg.screensaver === true,
+          shortcuts: msg.shortcuts === true,
           hardware: reported,
         };
         // NOTE: do NOT auto-fetch the current Captain patch on connect.
@@ -1281,6 +1335,12 @@
         // A profile-less (freshly-installed) pedal answers "not_found" to
         // manifest/patch queries. That's expected, not a fault - don't toast it.
         if (err === "not_found" && !deviceInfo?.profile) { break; }
+        // Settings -> Raspberry Pi Wi-Fi reports its own refusals (and an
+        // older hub's forwarded unknown_type just hides that section).
+        if (of === "HUB_WIFI") { break; }
+        // An older hub forwards HUB_INFO to the Captain, which refuses it;
+        // Stage's radio icons and the update check then just assume less.
+        if (of === "HUB_INFO") { break; }
         flashFirmwareError(
           `firmware: ${err}${of ? ` (handling ${of})` : ""}${detail ? ` - ${detail}` : ""}`,
         );
@@ -1319,7 +1379,7 @@
   /** Quiet the log: probe ACKs, bad_json from leading-newline drain. */
   function isLogNoise(msg: FirmwareMessage): boolean {
     const id = (msg as { id?: string }).id;
-    if (id && id.startsWith("probe-")) return true;
+    if (id && (id.startsWith("probe-") || id.startsWith(RADIO_POLL_ID_PREFIX))) return true;
     if (msg.type === "ERROR" && (msg as { error?: string }).error === "bad_json") return true;
     return false;
   }
@@ -1563,7 +1623,8 @@
         <h1>Connect your pedal</h1>
         <p><button class="linkbtn" onclick={() => showSetupWizard = true} disabled={busy}>Setup guide · diagrams and FAQ</button></p>
         <form onsubmit={(event) => { event.preventDefault(); void doConnect(); }}>
-        <NetworkConnection bind:mode={connectionMode} bind:host={networkHost} bind:port={networkPort} {busy} />
+        <NetworkConnection bind:mode={connectionMode} bind:host={networkHost} bind:port={networkPort}
+          bind:btAddress bind:btName bluetooth={IS_ANDROID} {busy} />
         <button class="big" type="submit" disabled={busy}>
           {busy ? "Connecting…" : "Connect"}
         </button>
@@ -1861,7 +1922,7 @@
           </header>
           <Settings device={globalDevice} {manifest} {activeKind} {connected} {hardware}
                     bootLogo={deviceInfo?.boot_logo ?? null} {networkSession} firmwareVersion={deviceInfo?.fw ?? ""}
-                    screensaver={deviceInfo?.screensaver === true} />
+                    screensaver={deviceInfo?.screensaver === true} shortcuts={deviceInfo?.shortcuts === true} />
 
         {:else if page === "maint"}
           <header class="pageHead">
@@ -1913,7 +1974,8 @@
             {/if}
           </div>
         {:else if page === "stage"}
-          <StageView {deviceInfo} {hardware} {manifest} device={globalDevice} {connected} {patches} onExit={() => page = "home"} />
+          <StageView {deviceInfo} {hardware} {manifest} device={globalDevice} {connected} {patches}
+            bluetooth={hubRadios.bluetooth} wifi={hubRadios.wifi} onExit={() => page = "home"} />
         {/if}
       </main>
     </div>

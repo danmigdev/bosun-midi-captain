@@ -1,5 +1,6 @@
 package com.bosun.app
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -7,11 +8,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,9 +34,23 @@ class MainActivity : TauriActivity() {
     private var requestedDevice: UsbDevice? = null
     private val handler = Handler(Looper.getMainLooper())
 
+    /** Android 12+ "Nearby devices", asked when the app first lists or
+     * connects to a paired Raspberry Pi (BosunBluetoothBridge). */
+    private val bluetoothPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> BosunBluetoothBridge.onPermissionResult(granted) }
+
+    /** Shows the Bluetooth permission prompt; false when it cannot be shown. */
+    fun requestBluetoothPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isFinishing || isDestroyed) return false
+        bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        BosunBluetoothBridge.attach(this)
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -84,6 +101,7 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onDestroy() {
+        BosunBluetoothBridge.detach(this)
         handler.removeCallbacksAndMessages(null)
         usbReceiver?.let { receiver -> runCatching { unregisterReceiver(receiver) } }
         usbReceiver = null

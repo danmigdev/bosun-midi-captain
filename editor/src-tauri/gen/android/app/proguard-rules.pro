@@ -30,3 +30,4 @@
 -keep class com.bosun.app.BosunMidiBridge$* { *; }
 -keep class com.bosun.app.BosunSerialBridge { *; }
 -keep class com.bosun.app.BosunSerialService { *; }
+-keep class com.bosun.app.BosunBluetoothBridge { *; }

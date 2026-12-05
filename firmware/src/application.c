@@ -273,15 +273,20 @@ static void console_status(bosun_application_t *app, uint32_t now) {
     }
 }
 
-/* An update lock releases every switch, and the press that wakes the
- * screensaver never reaches the runtime. Either switch stays ignored until it
- * is let go, so neither produces a press later. Letting go must outlast the
- * switch debounce, so contact bounce cannot become a fresh press. */
+/* An update lock releases every switch, the press that wakes the screensaver
+ * never reaches the runtime, and a fired shortcut releases its two switches.
+ * Each stays ignored until it is let go, so none produces a press later.
+ * Letting go must outlast the switch debounce, so contact bounce cannot
+ * become a fresh press. */
 static void switch_input(bosun_application_t *app, uint32_t now, bool locked, uint16_t pressed) {
     enum { SWITCH_DEBOUNCE_MS = 5 };
     uint16_t presses = (uint16_t)(pressed & ~app->switches_down & ~app->switches_ignored);
     if (locked) app->switches_ignored = UINT16_MAX;
-    else if (app->saver_shown) app->switches_ignored |= presses;
+    else if (app->saver_shown && presses) {
+        /* Only a notice can be shown over the screensaver; the waking press
+         * ends it too, as any press would. */
+        app->switches_ignored |= presses; bosun_display_skip_logo(&app->display);
+    }
     if ((pressed ^ app->switches_down) & app->switches_ignored) app->ignored_ms = now;
     else if (!locked && now - app->ignored_ms >= SWITCH_DEBOUNCE_MS) app->switches_ignored &= pressed;
     app->switches_down = pressed;
@@ -291,6 +296,37 @@ static void switch_input(bosun_application_t *app, uint32_t now, bool locked, ui
         app->saver_idle_ms = now; app->saver_shown = BOSUN_SCREENSAVER_OFF;
     }
     app->protocol.activity = false; app->saver_view = view;
+}
+
+/* Before the runtime sees this sample. A shortcut fires when exactly its two
+ * switches have been held, with no other, for the hold time; once per hold
+ * and never during the update lock, which spends the hold. Their own presses
+ * reached the runtime without delay; firing cancels those gestures and
+ * ignores both switches, so the runtime sees an ordinary release now and
+ * letting go later does nothing. Switches ignored before (a screensaver wake)
+ * have no gesture to cancel. */
+static void shortcuts(bosun_application_t *app, uint32_t now, bool locked, uint16_t pressed) {
+    if (app->shortcut_revision != app->config.revision) {
+        app->shortcut_revision = app->config.revision;
+        app->shortcut_hold_ms = bosun_shortcut_hold_ms(&app->config);
+        for (unsigned i = 0; i < BOSUN_SHORTCUT_COUNT; ++i)
+            app->shortcut_switches[i] = bosun_shortcut_switches(&app->config, app->runtime.hardware, i);
+    }
+    if (pressed != app->shortcut_held) {
+        app->shortcut_held = pressed; app->shortcut_ms = now; app->shortcut_spent = false;
+    }
+    if (locked) app->shortcut_spent = true;
+    if (app->shortcut_spent || !pressed || now - app->shortcut_ms < app->shortcut_hold_ms) return;
+    unsigned shortcut = 0;
+    while (shortcut < BOSUN_SHORTCUT_COUNT && app->shortcut_switches[shortcut] != pressed) ++shortcut;
+    if (shortcut == BOSUN_SHORTCUT_COUNT) return;
+    app->shortcut_spent = true;
+    bosun_runtime_cancel_switches(&app->runtime, (uint16_t)(pressed & ~app->switches_ignored));
+    app->switches_ignored |= pressed;
+    /* The protocol keeps the event until TX is free; without a host nobody
+     * would act on it, so the player is told on the TFT instead. */
+    if (app->protocol.connected) app->protocol.shortcuts |= (uint8_t)(1u << shortcut);
+    else bosun_display_notice(&app->display, "Not connected", 2000);
 }
 
 static void engage(bosun_application_t *app, uint32_t now, unsigned effect) {
@@ -349,7 +385,8 @@ bool bosun_application_init(bosun_application_t *app, const char *host_root) {
     };
     bosun_expression_presence_init(&app->expression_presence, &presence_backend, app);
     app->leds_dirty = true;
-    app->saver_revision = app->config.revision - 1u; /* Read the settings on the first tick. */
+    /* Read the screensaver and shortcut settings on the first tick. */
+    app->saver_revision = app->shortcut_revision = app->config.revision - 1u;
     app->console_ms = bosun_board_millis() - 3000u;
     return bosun_board_watchdog_enable(8000);
 }
@@ -377,6 +414,7 @@ void bosun_application_tick(bosun_application_t *app) {
     bool locked = bosun_protocol_update_locked(&app->protocol, now);
     uint16_t pressed = bosun_hardware_logical_mask(app->runtime.hardware, bosun_board_switches());
     switch_input(app, now, locked, pressed);
+    shortcuts(app, now, locked, pressed);
     bosun_runtime_tick(&app->runtime, now, (uint16_t)(pressed & ~app->switches_ignored),
                        app->expression_raw[0], app->expression_raw[1]);
     bosun_config_tick(&app->config, now);
@@ -389,9 +427,18 @@ void bosun_application_tick(bosun_application_t *app) {
         app->protocol.logo_preview = false;
         bosun_display_logo(&app->display, 3000);
     }
-    /* Any debounced press ends a startup logo or preview; MIDI never does. */
+    if (app->protocol.notice_seconds) {
+        bosun_display_notice(&app->display, app->protocol.notice, (uint16_t)(app->protocol.notice_seconds * 1000u));
+        app->protocol.notice_seconds = 0;
+    }
+    /* A new debounced press ends a startup logo, preview or notice; MIDI never
+     * does, nor does a switch already held when one appears: a notice can
+     * answer a shortcut that is still held, or arrive while a switch is. */
+    uint16_t debounced = 0;
     for (unsigned sw = 0; sw < app->runtime.hardware->switch_count; ++sw)
-        if (!app->runtime.switches[sw].stable) { bosun_display_skip_logo(&app->display); break; }
+        if (!app->runtime.switches[sw].stable) debounced |= (uint16_t)(1u << sw);
+    if (debounced & ~app->switches_debounced) bosun_display_skip_logo(&app->display);
+    app->switches_debounced = debounced;
     screensaver(app, now, locked);
     char hold_effect[129];
     bosun_runtime_hold_effect(&app->runtime, hold_effect, sizeof hold_effect);

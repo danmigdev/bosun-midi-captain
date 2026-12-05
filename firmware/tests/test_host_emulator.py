@@ -32,10 +32,12 @@ def seed(root):
 
 
 class Emulator:
-    def __init__(self, executable, root, chunk=256, log=None):
+    def __init__(self, executable, root, chunk=256, log=None, switches=False):
         command = [str(executable), "--root", str(root), "--port", "0", "--io-chunk", str(chunk)]
         if log:
             command += ["--midi-log", str(log)]
+        if switches:
+            command += ["--switch-port", "0"]
         self.errors = tempfile.TemporaryFile(mode="w+")
         self.process = subprocess.Popen(command, stdout=subprocess.PIPE,
                                         stderr=self.errors, text=True)
@@ -48,6 +50,12 @@ class Emulator:
                 self.errors.seek(0)
                 raise AssertionError(f"invalid readiness: {line!r}\n{self.errors.read()}")
             self.port = int(match[1])
+            if switches:
+                line = self.process.stdout.readline()
+                match = re.fullmatch(r"SWITCHES tcp://127\.0\.0\.1:(\d+)\n", line)
+                if not match:
+                    raise AssertionError(f"invalid switch port: {line!r}")
+                self.switch_port = int(match[1])
         except BaseException:
             self.close(check=False)
             raise
@@ -95,15 +103,21 @@ class Client:
             self.events.append(message)
         raise AssertionError(f"response timeout for {request_id!r}")
 
-    def screensaver_event(self):
-        """The oldest unsolicited SCREENSAVER frame, buffered or still to come."""
+    def unsolicited(self, matches, what):
+        """The oldest unsolicited frame that matches, buffered or still to come."""
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             for index, message in enumerate(self.events):
-                if message.get("type") == "SCREENSAVER":
+                if matches(message):
                     return self.events.pop(index)
             self.events.append(self.receive(None))
-        raise AssertionError("no SCREENSAVER event")
+        raise AssertionError(f"no {what}")
+
+    def screensaver_event(self):
+        return self.unsolicited(lambda message: message.get("type") == "SCREENSAVER", "SCREENSAVER event")
+
+    def shortcut_event(self):
+        return self.unsolicited(lambda message: message.get("event") == "shortcut", "shortcut event")
 
     def request(self, kind, expected, **fields):
         self.counter += 1
@@ -121,8 +135,8 @@ class HostApplicationTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         seed(self.root)
 
-    def start(self, chunk=256, log=None):
-        emulator = Emulator(ARGS.emulator, self.root, chunk, log)
+    def start(self, chunk=256, log=None, switches=False):
+        emulator = Emulator(ARGS.emulator, self.root, chunk, log, switches)
         self.addCleanup(emulator.close)
         client = Client(emulator.port)
         self.addCleanup(client.close)
@@ -234,6 +248,54 @@ class HostApplicationTests(unittest.TestCase):
         self.assertEqual(client.screensaver_event(), {"type": "SCREENSAVER", "id": None, "active": False})
         client.request("SCREENSAVER_STOP", "ACK")
         self.assertFalse(client.request("GET_SCREENSAVER", "SCREENSAVER")["active"])
+        self.assertFalse([m for m in client.events if m.get("type") == "SCREENSAVER"])
+
+    def test_footswitch_shortcuts_reach_the_session(self):
+        emulator, client = self.start(switches=True)
+        self.assertIs(client.request("GET_DEVICE_INFO", "DEVICE_INFO")["shortcuts"], True)
+        # New profiles start with both shortcuts off.
+        client.request("CREATE_PROFILE", "ACK", profile_id="fresh", name="Fresh")
+        fresh = client.request("GET_GLOBAL", "GLOBAL", profile="fresh")["device"]
+        self.assertEqual(fresh["shortcuts"], {"hold_seconds": 2, "bluetooth_pairing": [], "wifi_toggle": []})
+        device = client.request("GET_GLOBAL", "GLOBAL")["device"]
+        device["shortcuts"] = {"hold_seconds": 1, "bluetooth_pairing": ["1", "up"], "wifi_toggle": ["A", "down"]}
+        client.request("PUT_GLOBAL", "ACK", device=device)
+        with socket.create_connection(("127.0.0.1", emulator.switch_port), timeout=15) as switches:
+            pressed = time.monotonic()
+            switches.sendall(b"17\n")  # Board bits 0 and 4: switches 1 and up.
+            event = client.shortcut_event()
+            self.assertGreaterEqual(time.monotonic() - pressed, 0.95)
+            self.assertEqual(event, {"type": "EVENT", "id": None, "event": "shortcut",
+                                     "shortcut": "bluetooth_pairing"})
+            # Still held: once per hold.
+            time.sleep(1.5)
+            client.request("PING", "ACK")
+            self.assertFalse([m for m in client.events if m.get("event") == "shortcut"])
+            switches.sendall(b"0\n")
+            time.sleep(0.05)
+            switches.sendall(b"544\n")  # Bits 5 and 9: A and down.
+            self.assertEqual(client.shortcut_event()["shortcut"], "wifi_toggle")
+        client.request("PING", "ACK")
+        self.assertFalse([m for m in client.events if m.get("event") == "shortcut"])
+
+    def test_show_notice(self):
+        _, client = self.start()
+        acknowledged = client.request("SHOW_NOTICE", "ACK", text="Pairing open 5 min", seconds=4)
+        self.assertEqual(acknowledged, {"type": "ACK", "id": acknowledged["id"]})
+        client.request("SHOW_NOTICE", "ACK", text="12345678901234567890", seconds=10)
+        client.request("SHOW_NOTICE", "ACK", text="Wi-Fi on")
+        for fields in ({}, {"text": ""}, {"text": "x" * 21}, {"text": "Café"}, {"text": "a\nb"},
+                       {"text": 5}, {"text": "Hi", "seconds": 0}, {"text": "Hi", "seconds": 11},
+                       {"text": "Hi", "seconds": 2.5}):
+            self.assertEqual(client.request("SHOW_NOTICE", "ERROR", **fields)["error"], "invalid_request", fields)
+        client.request("UPDATE_LOCK", "ACK", seconds=5)
+        self.assertEqual(client.request("SHOW_NOTICE", "ERROR", text="Hi")["error"], "update_lock")
+        client.request("UPDATE_LOCK", "ACK", seconds=0)
+        # Not activity: an active screensaver stays on.
+        client.request("SCREENSAVER_START", "ACK", effect="bounce")
+        self.assertIs(client.screensaver_event()["active"], True)
+        client.request("SHOW_NOTICE", "ACK", text="Wi-Fi busy", seconds=1)
+        self.assertIs(client.request("GET_SCREENSAVER", "SCREENSAVER")["active"], True)
         self.assertFalse([m for m in client.events if m.get("type") == "SCREENSAVER"])
 
     def test_startup_logo_upload_commit_and_delete(self):

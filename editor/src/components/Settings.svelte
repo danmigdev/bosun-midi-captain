@@ -9,7 +9,12 @@
   import { CAPTAIN_10, expressionJacks, hasSwitch, missingSwitches, type HardwareLayout } from "../lib/hardware";
   import ExpressionPedals from "./ExpressionPedals.svelte";
   import StartupLogo from "./StartupLogo.svelte";
+  import PiWifi from "./PiWifi.svelte";
   import type { PedalLogoState } from "../lib/boot-logo";
+  import {
+    HOLD_SECONDS_MAX, HOLD_SECONDS_MIN, SHORTCUTS, SHORTCUT_LABELS, shortcutProblems, withShortcutDefaults,
+    type ShortcutName, type ShortcutSettings,
+  } from "../lib/shortcuts";
 
   type DeviceConfig = {
     device_name?: string;
@@ -30,6 +35,7 @@
     tft?: { brightness?: number; rotation?: number; boot_logo_seconds?: number;
             screensaver_minutes?: number; screensaver_effect?: ScreensaverEffect };
     expression?: ExpressionConfig[];
+    shortcuts?: ShortcutSettings;
     [k: string]: unknown;
   };
 
@@ -43,9 +49,12 @@
     firmwareVersion?: string;
     /** DEVICE_INFO.screensaver: the firmware has the TFT screensaver. */
     screensaver?: boolean;
+    /** DEVICE_INFO.shortcuts: the firmware has the footswitch shortcuts. */
+    shortcuts?: boolean;
   };
   let { device, manifest = null, activeKind = "", connected = true, hardware = CAPTAIN_10,
-    bootLogo = null, networkSession = false, firmwareVersion = "", screensaver = false }: Props = $props();
+    bootLogo = null, networkSession = false, firmwareVersion = "", screensaver = false,
+    shortcuts = false }: Props = $props();
 
   /** A full expression-jack entry with sensible defaults (disabled, CC 11). */
   function defaultExpression(jack: number): ExpressionConfig {
@@ -98,6 +107,8 @@
       if (w.tft.screensaver_minutes == null) w.tft.screensaver_minutes = 0;
       if (!isScreensaverEffect(w.tft.screensaver_effect)) w.tft.screensaver_effect = "mix";
     }
+    // And the footswitch shortcuts (off by default); unknown keys are kept.
+    if (shortcuts) w.shortcuts = withShortcutDefaults(w.shortcuts);
     // Expression jacks: one default per jack this model has (none on a
     // pedal without jacks), each backfilled to a complete entry so the
     // editor can bind enable/invert/curve/message without null checks.
@@ -162,9 +173,10 @@
       // The jack count is part of the fingerprint: expression defaults are
       // seeded per model, so hardware reported after the config arrived (or
       // a pedal swap) reseeds instead of keeping the other model's jacks.
-      // So is startup logo support, which seeds tft.boot_logo_seconds, and
-      // screensaver support, which seeds tft.screensaver_minutes/_effect.
-      const fp = `${hardware.expression_jacks}:${bootLogo ? 1 : 0}:${screensaver ? 1 : 0}:${JSON.stringify(device)}`;
+      // So is startup logo support, which seeds tft.boot_logo_seconds,
+      // screensaver support, which seeds tft.screensaver_minutes/_effect, and
+      // shortcut support, which seeds shortcuts.
+      const fp = `${hardware.expression_jacks}:${bootLogo ? 1 : 0}:${screensaver ? 1 : 0}:${shortcuts ? 1 : 0}:${JSON.stringify(device)}`;
       if (fp !== lastFingerprint) {
         working = withDefaults(device);
         lastFingerprint = fp;
@@ -173,7 +185,7 @@
   });
 
   async function save() {
-    if (!bankCountValid) return;
+    if (!bankCountValid || !shortcutsValid) return;
     saving = true; saveErr = "";
     const seconds = working.tft?.boot_logo_seconds;
     if (typeof seconds === "number") working.tft!.boot_logo_seconds = Math.min(60, Math.max(0, Math.round(seconds)));
@@ -227,6 +239,20 @@
   type OrphanRow = { key: string; id: string; detail: string; remove: () => void };
   let bankCountValid = $derived(typeof working.bank_count === "number" && Number.isInteger(working.bank_count)
     && working.bank_count >= 1 && working.bank_count <= MAX_BANKS);
+
+  // Footswitch shortcuts: each is [] (Off) or two different switches of this
+  // model. A half-chosen pair keeps "" for the select still on Off, so the
+  // form can show it; saving is refused until it is complete or Off.
+  let shortcutIssues = $derived(shortcuts && working.shortcuts ? shortcutProblems(working.shortcuts, switchNames) : []);
+  let shortcutsValid = $derived(shortcutIssues.length === 0);
+  function pairValue(name: ShortcutName, index: number): string {
+    return working.shortcuts?.[name]?.[index] ?? "";
+  }
+  function setPairValue(name: ShortcutName, index: number, value: string) {
+    const pair = [pairValue(name, 0), pairValue(name, 1)];
+    pair[index] = value;
+    working.shortcuts = { ...working.shortcuts!, [name]: pair[0] || pair[1] ? pair : [] };
+  }
 
   // Bank navigation lives in long_press_actions as captain_bank_step
   // messages. The selects below read the current mapping reactively
@@ -438,6 +464,46 @@
       {/if}
     </section>
 
+    {#if shortcuts && working.shortcuts}
+    <section class="block">
+      <h3>Footswitch shortcuts</h3>
+      <p class="hint">
+        Hold two switches together to run a shortcut. Both switches still run
+        their own actions while held, so pick two whose press is harmless.
+        Bluetooth pairing and Wi-Fi on/off need the Captain connected to a
+        Raspberry Pi with Bosun.
+      </p>
+      <div class="grid">
+        <label>Hold time (seconds)
+          <input type="number" min={HOLD_SECONDS_MIN} max={HOLD_SECONDS_MAX} step="1" bind:value={working.shortcuts.hold_seconds} />
+        </label>
+        {#each SHORTCUTS as name (name)}
+          <div class="shortcut" role="group" aria-label={SHORTCUT_LABELS[name]}>
+            <span class="shortcutlabel">{SHORTCUT_LABELS[name]}</span>
+            <div class="pair">
+              {#each [0, 1] as index (index)}
+                {@const value = pairValue(name, index)}
+                {#if index === 1}<span class="plus" aria-hidden="true">+</span>{/if}
+                <select aria-label="{SHORTCUT_LABELS[name]}: {index === 0 ? "first" : "second"} switch"
+                        {value} onchange={(e) => setPairValue(name, index, e.currentTarget.value)}>
+                  <option value="">Off</option>
+                  {#each switchNames as s}<option value={s}>{s}</option>{/each}
+                  {#if isMissingSwitch(value)}<option {value}>{value} (not on this pedal)</option>{/if}
+                </select>
+              {/each}
+            </div>
+          </div>
+        {/each}
+      </div>
+      <p class="hint small">
+        Bluetooth pairing lets a phone or tablet pair with the Raspberry Pi
+        again. Wi-Fi on/off turns the Raspberry Pi's Wi-Fi off, or back on as
+        it was set up. Both are off until you choose their switches.
+      </p>
+      {#each shortcutIssues as issue (issue)}<p class="fielderr" role="alert">{issue}</p>{/each}
+    </section>
+    {/if}
+
     <section class="block">
       <h3>Preset navigation row</h3>
       <p class="hint">
@@ -582,6 +648,8 @@
 
     <StartupLogo {connected} pedalLogo={bootLogo} {networkSession} version={firmwareVersion} />
 
+    <PiWifi {connected} {networkSession} />
+
     <!-- Hidden on a pedal without jacks unless a copied config left entries
          to remove; ExpressionPedals (which polls STATS) only mounts with jacks. -->
     {#if jacks.length > 0 || orphanExpression.length > 0}
@@ -652,11 +720,12 @@
     {/each}
 
     <footer class="saverow">
-      <button class="primary" onclick={save} disabled={saving || !bankCountValid}>
+      <button class="primary" onclick={save} disabled={saving || !bankCountValid || !shortcutsValid}>
         {saving ? "Saving…" : "Save settings"}
       </button>
       {#if savedAt}<span class="ok">saved at {savedAt}</span>{/if}
       {#if saveErr}<span class="err">{saveErr}</span>{/if}
+      {#if !shortcutsValid}<span class="err">Fix the footswitch shortcuts to save.</span>{/if}
       <span class="grow"></span>
       <span class="hint small">Most settings apply live. Display changes need a reboot.</span>
     </footer>
@@ -688,6 +757,11 @@
   .previewrow { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.4rem; }
   .previewrow .hint { margin: 0; }
   .previewerr { color: var(--err); font-size: 0.8rem; margin: 0.4rem 0 0; }
+  .fielderr { color: var(--err); font-size: 0.8rem; margin: 0.4rem 0 0; }
+  .shortcut { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; color: var(--text-muted); }
+  .pair { display: flex; align-items: center; gap: 0.4rem; }
+  .pair select { flex: 1; min-width: 0; }
+  .plus { color: var(--text-muted); }
   .hint { color: var(--text-muted); font-size: 0.8rem; margin: 0.2rem 0 0.4rem; }
   .hint.small { font-size: 0.75rem; }
   .orphans { margin-top: 0.7rem; padding: 0.5rem 0.7rem; border: 1px dashed var(--border-strong); border-radius: 4px; }
