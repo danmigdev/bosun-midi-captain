@@ -24,22 +24,22 @@ and with Android over Bluetooth.
 
 ## Download and install
 
-These instructions cover **Bosun 0.8.7**. Download the matching packages from
+These instructions cover **Bosun 0.8.8**. Download the matching packages from
 [GitHub Releases](https://github.com/danmigdev/bosun-midi-captain/releases).
-See the [release notes](docs/releases/0.8.7.md).
+See the [release notes](docs/releases/0.8.8.md).
 
 | System | Package | Installation |
 | --- | --- | --- |
 | Windows x64 | `Bosun-<version>-portable-x64.zip` | Extract the whole ZIP and run `Bosun.exe`. Requires WebView2. |
 | macOS, Apple Silicon (untested) | `.dmg` | Open it and copy Bosun to Applications. |
 | Linux x64 (untested) | `.AppImage` | Make it executable, then open it. |
-| Android 10 or later | `bosun.apk` | Install the APK; connect over USB-OTG or through a Pi hub. |
+| Android 10 or later | `bosun.apk` | Install the APK; connect over USB-OTG, or through a Pi over the network or Bluetooth. |
 
 **Start with Setup guide in Bosun Desktop**, or follow the
 [illustrated setup guide and FAQ](docs/first-setup.md). It covers six
 configurations, including Android as hub and a Pi with an HDMI display.
 The same wizard is available as an
-[offline HTML guide](https://github.com/danmigdev/bosun-midi-captain/releases/download/v0.8.7/Bosun-0.8.7-setup-guide.html).
+[offline HTML guide](https://github.com/danmigdev/bosun-midi-captain/releases/download/v0.8.8/Bosun-0.8.8-setup-guide.html).
 Keep the app, Captain firmware and Pi components on matching releases.
 
 ## Connections
