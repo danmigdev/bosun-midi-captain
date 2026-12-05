@@ -39,6 +39,8 @@ try {
 '@
     Write-Utf8File -Path (Join-Path $validBundle 'assets/app-12345678.js') -Content 'console.log("stage");'
     Write-Utf8File -Path (Join-Path $validBundle 'assets/app-12345678.css') -Content 'body { color: white; }'
+    # Vite names the kiosk's imported Bosun icon 128x128@2x-<hash>.png.
+    Write-Utf8File -Path (Join-Path $validBundle 'assets/128x128@2x-D6dBGcfg.png') -Content 'png'
 
     # An unreachable host proves that ValidateOnly never tries SSH.
     & $deployScript -ValidateOnly -SkipBuild -HostName 'unreachable.invalid' -BundlePath $validBundle | Out-Null

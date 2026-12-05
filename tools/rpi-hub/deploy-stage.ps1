@@ -156,7 +156,9 @@ function Test-StageBundle {
         }
         $relative = $fullName.Substring($rootPrefix.Length).Replace('\', '/')
         $segments = @($relative.Split('/'))
-        if ($relative -notmatch '^[A-Za-z0-9._/-]+$' -or
+        # '@' appears in Vite asset names (128x128@2x-<hash>.png, the Bosun icon
+        # the kiosk imports); it is literal for scp's SFTP transfer and sha256sum.
+        if ($relative -notmatch '^[A-Za-z0-9._@/-]+$' -or
             $segments.Count -eq 0 -or
             @($segments | Where-Object { $_ -in @('', '.', '..') -or $_.StartsWith('-') }).Count -ne 0) {
             throw "Bundle path is not safe and portable for deployment: $relative"
