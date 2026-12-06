@@ -12,6 +12,11 @@ import pytest
 
 
 SOURCE = Path(__file__).resolve().parents[1]
+# How long one installer run may take before it counts as hung. The installers
+# start hundreds of short commands; under Git Bash on Windows each start costs
+# about a tenth of a second, so a run takes about 25 s there (about 1 s on
+# Linux) and went over the earlier 30 s whenever the computer was busy.
+INSTALLER_TIMEOUT = 120
 
 
 def shell_path(path: Path) -> str:
@@ -183,7 +188,7 @@ def appliance(tmp_path):
         def run(self, **overrides):
             result = subprocess.run(
                 [bash, "--noprofile", "--norc", shell_path(source / "install.sh")],
-                env={**environment, **overrides}, text=True, capture_output=True, timeout=30,
+                env={**environment, **overrides}, text=True, capture_output=True, timeout=INSTALLER_TIMEOUT,
             )
             events = event_log.read_text().splitlines() if event_log.exists() else []
             assert not any(line.startswith("picotool ") or line == "picotool" for line in events)
@@ -567,7 +572,7 @@ def splash_installer(appliance, tmp_path):
             "TMPDIR": shell_path(tmp_path / "temporary"), **overrides,
         }
         result = subprocess.run([bash, "--noprofile", "--norc", shell_path(source / "install-boot-splash.sh")],
-                                env=environment, text=True, capture_output=True, timeout=30)
+                                env=environment, text=True, capture_output=True, timeout=INSTALLER_TIMEOUT)
         return result, events_log.read_text().splitlines() if events_log.exists() else []
 
     return SimpleNamespace(system=system, run=run)
