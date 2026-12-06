@@ -8,23 +8,18 @@ A profile holds everything Bosun knows about one device: its patches, its switch
 2. Under **Target device**, choose **Kemper Player**, **Kemper PROFILER - Head / Rack / Stage (experimental)** or a Generic MIDI profile.
 3. Type a **Profile name**, such as `Live`. The **Profile id** fills itself in.
 4. Choose a **Colour** if you want one, and press **Create profile**.
-5. The app says **You're all set**. Press **Open Bosun**.
+5. The app makes the profile and switches the pedal to it: **the pedal restarts**, and the app connects again by itself. It says **You're all set**.
+6. Press **Open Bosun**. The profile menu in the top bar shows your profile's name, and **Home** shows it under **Active profile**.
 
-## 2. Make it the active profile
+![Four steps: Welcome to Bosun, the form with Kemper Player and the name Live, You're all set with the pedal restarting into the profile, and Home with Live as the active profile](images/first-profile-steps.gif "The first profile in four pictures, in the app with a simulated pedal: the welcome, the profile, done, Home.")
 
-1. Open the profile menu in the top bar. Your profile is in the list.
-2. Click it. The pedal restarts with that profile, and the app connects again by itself.
-3. The menu in the top bar now shows your profile's name, and **Home** shows it under **Active profile**.
-
-![Five steps: Welcome to Bosun, the form with Kemper Player and the name Live, You're all set, the profile in the list at the top, and Home with Live as the active profile](images/first-profile-steps.gif "The first profile in five pictures, in the app with a simulated pedal: the welcome, the profile, done, the list of profiles, Home.")
-
-If the welcome comes up once more before you have chosen the profile, press **Skip** and open the profile menu.
+If **You're all set** says that the pedal did not switch to the profile, open the profile menu in the top bar and click the profile there ([profiles](profiles.md)).
 
 ::: note For Head, Rack and Stage
 With the PROFILER profile the form also asks for the **Hardware generation** and the **Mode set on the Kemper**. Choose what your Kemper has and is set to: Bosun does not find them out by itself. See [Kemper Head, Rack and Stage](kemper-profiler.md).
 :::
 
-## 3. Make your first patch
+## 2. Make your first patch
 
 A patch is what the Captain does on one rig: which rig it loads, and what each switch does there.
 
@@ -35,7 +30,7 @@ A patch is what the Captain does on one rig: which rig it loads, and what each s
 
 More in [patches](patches.md). To jump between the rigs of a bank with the bottom row of switches, see [banks and rig switches](banks.md).
 
-## 4. Check the result
+## 3. Check the result
 
 Move the Captain to its place in [your setup](choose-your-setup.md) and try it:
 

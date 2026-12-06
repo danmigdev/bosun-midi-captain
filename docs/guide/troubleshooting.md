@@ -87,7 +87,7 @@ That is not a fault. Bosun shows the last position it sent, and says **Unknown**
 
 ### After the welcome, the app still says that no profile is selected
 
-**Why:** the profile was made, and no profile is active yet.
+**Why:** the profile was made, and the pedal did not switch to it. The welcome says so when it happens; an app older than this guide never switched by itself.
 
 **Do:** open the profile menu in the top bar and click the profile. The pedal restarts with it ([your first profile](first-profile.md)).
 

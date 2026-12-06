@@ -431,9 +431,6 @@ INSTALLING = (('backup', 42, 'Saving the complete original firmware and files on
 UPDATING = (('backup', 0, 'Saving and verifying a complete 8 MiB recovery backup'),
             ('writing', 58, 'Installing firmware; saved settings stay in place'),
             ('done', 100, 'Firmware updated and configuration verified. Recovery backup retained.'))
-# The preview is a development build. Svelte's development check refuses the empty patch that the App puts in the editor for the
-# moment before the pedal's answer arrives ("bind:value={undefined}" for the screen colour); a release build has no such check.
-DEVELOPMENT_ONLY = 'props_invalid_value'
 BACKUP = r'C:\Users\you\AppData\Roaming\com.bosun.app\usb-updates\guide-job\flash-before.bin'
 
 
@@ -595,7 +592,7 @@ class Shots:
             self.frame('install-steps', 'dialog[open]', pad=14)
 
     def first_profile(self):
-        """A pedal with Bosun and no profile yet: the welcome, the first profile, and the profile chosen in the list at the top."""
+        """A pedal with Bosun and no profile yet: the welcome, the first profile, and the pedal back with it as its active one."""
         modal = '.modal[role=dialog]'
         self.b.open('/', pedal_data(profiles=False, storage={'BOSUN_ONBOARDED': None}), size=DESKTOP)
         self.b.wait(f'document.querySelector("{modal} h1")', 'the welcome')
@@ -611,23 +608,18 @@ class Shots:
         self.b.fill(f'js:document.querySelector("{modal} .form input[type=text]")', 'Live')
         self.clean()
         self.frame('first-profile-steps')
-        self.b.click(f'{modal} .actions button.primary')
-        self.b.wait(f'!document.querySelector("{modal} .form")', 'the profile, made')
-        self.frame('first-profile-steps')
-        self.b.click(f'{modal} .actions button.primary')              # Open Bosun
-        time.sleep(1.0)
-        if self.b.evaluate(f'!!document.querySelector("{modal} .skip")'):      # no profile is chosen yet: the App asks once more
-            self.b.click(f'{modal} .skip')
-        self.b.click('button.picker')
-        self.b.wait('document.querySelector(".panel[role=dialog] .plist button.row")', 'the profile in the list')
+        self.b.click(f'{modal} .actions button.primary')              # Create profile: the App makes it and switches the pedal to it
+        self.b.wait(f'document.querySelector("{modal} h1")?.textContent.trim() === "You\'re all set"', 'the profile, made')
+        sent = [m['type'] for m in self.b.evaluate('window.__guidePedal.commands') if m['type'] in ('CREATE_PROFILE', 'SWITCH_PROFILE')]
+        require(sent == ['CREATE_PROFILE', 'SWITCH_PROFILE'], f'the welcome makes the profile and switches to it: it sent {sent}')
+        self.b.wait('document.querySelector("button.picker .label")?.textContent.trim() === "Live"', 'the pedal back with the profile', 40)
         self.clean()
         self.frame('first-profile-steps')
-        self.b.click('.panel[role=dialog] .plist button.row')
-        self.b.wait('document.querySelector("button.picker .label")?.textContent.trim() === "Live"', 'the pedal back with the profile', 40)
+        self.b.click(f'{modal} .actions button.primary')              # Open Bosun
+        self.b.wait(f'!document.querySelector("{modal}")', 'the welcome, closed')
         self.b.wait(NAVIGATION, 'the App with the profile', 40)
         self.settle()
-        self.b.key('Escape')
-        self.b.evaluate('document.querySelector(".overlay")?.click()')
+        require(not self.b.evaluate(f'!!document.querySelector("{modal}")'), 'the welcome came up a second time')
         self.go('Home')
         self.frame('first-profile-steps')
 
@@ -929,8 +921,7 @@ class Shots:
             self.b.errors.clear()
             try:
                 views[name]()
-                errors = [e for e in self.b.errors if DEVELOPMENT_ONLY not in e]
-                require(not errors, 'the page had errors: ' + ' / '.join(e.split('\n')[0] for e in errors[:3]))
+                require(not self.b.errors, 'the page had errors: ' + ' / '.join(e.split('\n')[0] for e in self.b.errors[:3]))
             except Exception as error:      # noqa: BLE001 - a view that fails is told at the end, and the others are made
                 self.failed[name] = str(error)
 

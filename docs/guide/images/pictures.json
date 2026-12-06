@@ -16,7 +16,7 @@
  "animations": {
   "setup-guide-steps": 5,
   "install-steps": 6,
-  "first-profile-steps": 5,
+  "first-profile-steps": 4,
   "patch-new-steps": 4,
   "quick-setup-steps": 3,
   "setlist-steps": 3,
@@ -53,19 +53,19 @@
   },
   "editor.png": {
    "bytes": 33813,
-   "sha256": "a7a2f418f24400e1dee386afc901c8212edef9f3a6863651300e435d94852a49"
+   "sha256": "005dbc3330e8c056cbc2ffda91adc6d6f0df22a322b44d8d77f42cfdbe524799"
   },
   "first-profile-steps.gif": {
-   "bytes": 233739,
-   "sha256": "2f7dd10b92c44c48162135fe9b3ba3f941a689b7793db0f96dc4ae56e60db889"
+   "bytes": 191245,
+   "sha256": "a5d1ff12e381b350c0a594f80654a681cfadcfc7b4a43b6794f0b9ae3fcbea29"
   },
   "first-profile-steps.png": {
-   "bytes": 40013,
-   "sha256": "fdb1d07dd546ca81e9f7f14c0c2080c11a28190ba3671c0fc2f365bebd40ebcc"
+   "bytes": 38709,
+   "sha256": "91e6e9f3472990241b49bc77cd4b2aa60c93ff66321be9e2f6b108ebc2d2a126"
   },
   "home.png": {
-   "bytes": 32459,
-   "sha256": "e91c35f6c6a066f178c12fd5849a2a5847a1cb902c68ec0fabe867a6db60271d"
+   "bytes": 32471,
+   "sha256": "7199e9bcc577d135b581090bd004c7c0d2b333f30cf69eaf5bf8c84d204b2f18"
   },
   "install-steps.gif": {
    "bytes": 72011,
@@ -84,8 +84,8 @@
    "sha256": "56d0179e196273e29b9a0db12eb4689f06b6b3df81b959007834e4daa451215e"
   },
   "patch-new-steps.gif": {
-   "bytes": 145246,
-   "sha256": "97bc0efc54232fd3da759a40c7d4fa4fe97b2eaa54d4f45c85ddfa588e2a21a3"
+   "bytes": 148957,
+   "sha256": "f574d7c6870ff6d2c06bb3278468f80ee04c675cd6c20dc98149c10330f31223"
   },
   "patch-new-steps.png": {
    "bytes": 25329,
@@ -108,20 +108,20 @@
    "sha256": "edb39f1a182bae722975e9ff0c795c04da42a60149145ebe20de2985e697a833"
   },
   "quick-setup-steps.gif": {
-   "bytes": 155141,
-   "sha256": "8d45e4b8879deb1ff7ebf0364ba09a87c8e043954b5660ed3e3cb2f73c686b05"
+   "bytes": 116867,
+   "sha256": "d67781ecc583d18649d37a3558341f0a193628d7d9522c4afa1a783c74d6fa04"
   },
   "quick-setup-steps.png": {
-   "bytes": 42308,
-   "sha256": "7a2e2d9454a11a8780801a7afd3634e766d1077d0a15a29a77250a6ac6f44fe7"
+   "bytes": 42301,
+   "sha256": "75e6f1d505c307c8dcf6b569e1ecb157a1929c04f6f400847d90d473e35de24c"
   },
   "quick-setup.png": {
    "bytes": 17948,
    "sha256": "7153a59208c364de1fd536b4f676433d88cee5e3a29b6fa48bbb6ec75ac37145"
   },
   "screen-layout.png": {
-   "bytes": 25181,
-   "sha256": "bfabe33211a7c5c31c0648f733aa202996290415448174ead46dc2e673564d52"
+   "bytes": 25207,
+   "sha256": "35bbe46066f84607fd175f62c6edb9797ef40f7cde1a56e6430ae6d7561260e0"
   },
   "setlist-steps.gif": {
    "bytes": 75997,
@@ -133,7 +133,7 @@
   },
   "settings-banks.png": {
    "bytes": 9883,
-   "sha256": "0b76117ff4a8a22336bcd20563f3980d6bd936d3eba321340327a48b0647f08d"
+   "sha256": "b20124e057efca6af513d21ce660891a8c5049364068b9f019ac9161b51fe6df"
   },
   "settings-display.png": {
    "bytes": 10910,
@@ -165,7 +165,7 @@
   },
   "settings-pi-wifi.png": {
    "bytes": 9631,
-   "sha256": "0892a1b482599bd9134d5955550e79576331028fa2fefc38d4a82e300d920177"
+   "sha256": "d7175c6a59ba0b31735d9b80fd468da18a111339c64b95efbe9175fd107badbb"
   },
   "settings-preview.png": {
    "bytes": 8294,
@@ -180,8 +180,8 @@
    "sha256": "2231a5091b05110bc930f177e54d47f0c1fafd1ad18413f1c1f6f0a5e0cbfae1"
   },
   "settings-switches.png": {
-   "bytes": 4845,
-   "sha256": "5afaa1a14a27f44d76f66d3d86f9101f1985e6af619ec1d16acf35aa51d04272"
+   "bytes": 4846,
+   "sha256": "251a573e75694079a0733f32dfc6173d439603b3d80027048e029b9138b91f11"
   },
   "settings-tuner.png": {
    "bytes": 3820,
@@ -192,8 +192,8 @@
    "sha256": "7ed95a9d667c434bb12286f69df6c25121a380801a4638b930860a8d2bee39b3"
   },
   "setup-desktop.png": {
-   "bytes": 8302,
-   "sha256": "412ffca8f43aaad6505de254d059d826af255a856435bbdeb6826fb671fae70c"
+   "bytes": 8298,
+   "sha256": "b02acc12d4cf3bd2ae021db91c76bcdba60f135a360c3c7f157b54490efe58fd"
   },
   "setup-din.png": {
    "bytes": 10287,
@@ -216,8 +216,8 @@
    "sha256": "d05e1de38fa3a3bfb1ec5d9cbfb01a6acdd40f73209f1ab5a6af69eba29750df"
   },
   "setup-pi-display.png": {
-   "bytes": 10299,
-   "sha256": "511f1312b4c7877dd1752ba770c80a7a5fa65fce87a94a1c1155bee12f665d1a"
+   "bytes": 10306,
+   "sha256": "93602965adc2311a9039119794423cf210b75a2963a4ecc6e5549660c1dd4dc5"
   },
   "setup-pi-wireless.png": {
    "bytes": 9490,
@@ -228,12 +228,12 @@
    "sha256": "ac217232342d9582d952683fa95e0e98340f5e9c73fb93fcd514c2eceb45e135"
   },
   "simulate.png": {
-   "bytes": 23209,
-   "sha256": "b339cf023f527981368600d0c3014199fa473ed77fa0d13d9816d5bed4da9ed1"
+   "bytes": 23315,
+   "sha256": "9828ed77767b5d1cdb82b0c1dacee91732c9958470be1725f4e0008dae21c84a"
   },
   "stage-appearance.png": {
-   "bytes": 58070,
-   "sha256": "fedf2b3614b5ba8a433fc3ecfd1c239354b7d7a3085bfd6720281ec38b40b9b5"
+   "bytes": 58104,
+   "sha256": "392e4ab3c3b953685ba16c5d0ec0825b9e155fa8ee41171a68b63f74607ecf35"
   },
   "stage-bank.png": {
    "bytes": 25702,
@@ -244,44 +244,44 @@
    "sha256": "28a12df8009fe5c0f786387e5e91fc23fc56106c622b9972736730e4e4a08b8a"
   },
   "stage-morph-steps.gif": {
-   "bytes": 109984,
-   "sha256": "7a36f7ad97e408769f8e49a5d183c2da132d51c3d52e2de9ce6170b444008ad2"
+   "bytes": 110147,
+   "sha256": "7fa81625ba93b930d70c111dba9aa7adb056d934d20a0ec0573ddb2e8eee5d60"
   },
   "stage-morph-steps.png": {
-   "bytes": 29783,
-   "sha256": "5c3ca4aa13e1d3aae037bba155f4c71caf4bc2010c69d4dee510dd1a00526ca8"
+   "bytes": 29778,
+   "sha256": "7ada56c23d2c827c9957253da2c44c9d459ebf18382049ff1797f64690bc0596"
   },
   "stage-morph.png": {
    "bytes": 23441,
    "sha256": "14097dcd7b1a2d8162f770f800a955044d01fb7acda924e4f5ae9a516043f0ad"
   },
   "stage-phone.png": {
-   "bytes": 51096,
-   "sha256": "750ff4e235d935522ff3f7fb0d6a0e25308bfc662cb920a5aa771db01cc6d493"
+   "bytes": 51198,
+   "sha256": "80efe4d198028f38507e93160e87facacd3996bddba81332e8c59b93c7264081"
   },
   "stage-pi.png": {
-   "bytes": 96916,
-   "sha256": "294611957304d2242ebce0d4514c474ebbcf4bb0eaa0dffc7af37cb3183666fd"
+   "bytes": 96980,
+   "sha256": "dba572e5ee5d0063f8dba230888f7729b9dac623dc9cb25c64f5a31f83e57fbe"
   },
   "stage-preselect-steps.gif": {
-   "bytes": 125341,
-   "sha256": "de54ffbf9a3b0fce51a985b38110cf81d2fdcdadfeb666132ada9348652336dd"
+   "bytes": 125389,
+   "sha256": "0704cde22bea2e1f7101f6de9da6c60b27dabb7b22f4b541ddd8b638a44bddba"
   },
   "stage-preselect-steps.png": {
-   "bytes": 28915,
-   "sha256": "870528d8ab79a0142f6f91ab60ff43dc7bed6c5b5bd4a4fc517c81d838b8cdb4"
+   "bytes": 28927,
+   "sha256": "8bbc625da4c7ea3e62aeb6da1bb17233ea0464bf0d0f40ff31ab93a31a547c73"
   },
   "stage-steps.gif": {
-   "bytes": 131569,
-   "sha256": "3b80600887e77fe3430cd694c7078556ba6a55dbbd3e79a8d8c79d8696c91e8f"
+   "bytes": 131097,
+   "sha256": "a196de576f988210b674cd50045fb036b3bd4e10640db309c06b513c3d33d35f"
   },
   "stage-steps.png": {
-   "bytes": 29295,
-   "sha256": "fa54caac60ac39c54de7044e226ecb58ad21a8da939ea2e793e94ba2382b7cdb"
+   "bytes": 29296,
+   "sha256": "a3a3a317f921a19e61fdfc7072f4d21b1879013b4e6d3fd1425f3d3cbc6dd75d"
   },
   "stage-tablet.png": {
-   "bytes": 91751,
-   "sha256": "ef4b7dc58dea1a2480fb301a0ee4392ed7236ee24ca10397104b8584d9889518"
+   "bytes": 91655,
+   "sha256": "f30409b9fea5a9a1e6a69305e62515ac24b79d67beb1a0bd4fc6f7d9d40107b9"
   },
   "stage-tuner-steps.gif": {
    "bytes": 66849,
@@ -296,8 +296,8 @@
    "sha256": "a4795fac4647702f3cf426567231f79d6ef4c9b74b808cd3e7f1a32a48f54f94"
   },
   "stage.png": {
-   "bytes": 96440,
-   "sha256": "643da7ab26a5613c8b6b5a5659e2ce16841d38b3505bedc6d580480c9f1edc73"
+   "bytes": 96397,
+   "sha256": "b51ff671a06f9d5c50a3c86a4989e532ac8de62b0ee0e08bd11054bdc343b646"
   },
   "stand.png": {
    "bytes": 51804,
@@ -325,7 +325,7 @@
   },
   "update-steps.gif": {
    "bytes": 44093,
-   "sha256": "93e788e9fb5b5e483b2a345a9701c2987a5ca45ec5fb279d50d80c58db25cb19"
+   "sha256": "ac635aa9f113c0da22d128af59a10f5b2be82aa784e97df8719116cbe598b20a"
   },
   "update-steps.png": {
    "bytes": 8992,
