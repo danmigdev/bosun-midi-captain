@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import Onboarding from "../../src/components/Onboarding.svelte";
 
-const created = vi.hoisted(() => ({ createConfiguredProfile: vi.fn(async () => {}) }));
+const created = vi.hoisted(() => ({ createConfiguredProfile: vi.fn(async () => {}), activateProfile: vi.fn(async () => {}) }));
 vi.mock("../../src/lib/create-profile", async (original) => ({
   ...await original<typeof import("../../src/lib/create-profile")>(), ...created,
 }));
@@ -40,5 +40,40 @@ describe("Onboarding profile form", () => {
     await waitFor(() => expect(created.createConfiguredProfile).toHaveBeenCalled());
     expect(created.createConfiguredProfile).toHaveBeenCalledWith(
       "stage-a", "Live rig", expect.any(String), expect.any(String), expect.anything());
+  });
+});
+
+describe("Onboarding first profile", () => {
+  async function createLive() {
+    const { name } = await openProfileStep();
+    await fireEvent.input(name, { target: { value: "Live" } });
+    await fireEvent.click(screen.getByRole("button", { name: /Create/ }));
+  }
+
+  it("switches the pedal to the profile it made, after making it", async () => {
+    await createLive();
+    await screen.findByRole("heading", { name: "You're all set" });
+    expect(created.activateProfile).toHaveBeenCalledExactlyOnceWith("live");
+    expect(created.createConfiguredProfile.mock.invocationCallOrder[0])
+      .toBeLessThan(created.activateProfile.mock.invocationCallOrder[0]);
+    expect(screen.getByText(/The pedal restarts with/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says where to choose the profile when the pedal refuses the switch", async () => {
+    created.activateProfile.mockRejectedValueOnce(new Error("error: busy"));
+    await createLive();
+    await screen.findByRole("heading", { name: "You're all set" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Live was created, but the pedal did not switch to it. Choose it in the profile menu at the top.");
+    expect(screen.queryByText(/The pedal restarts with/)).toBeNull();
+  });
+
+  it("does not switch, and stays on the form, when the profile could not be made", async () => {
+    created.createConfiguredProfile.mockRejectedValueOnce(new Error("already exists"));
+    await createLive();
+    expect(await screen.findByText(/already exists/)).toBeInTheDocument();
+    expect(created.activateProfile).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "You're all set" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Create/ })).not.toBeDisabled();
   });
 });

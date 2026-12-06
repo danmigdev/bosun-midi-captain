@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createConfiguredProfile, profileIdFromName } from '../lib/create-profile';
+  import { activateProfile, createConfiguredProfile, profileIdFromName } from '../lib/create-profile';
   import { readKemperSetup, setupProfileKind } from '../lib/setup-guide';
   import ProfilerSetupFields from './ProfilerSetupFields.svelte';
   let kemperSetup = $state(readKemperSetup());
@@ -77,17 +77,33 @@
     onClose();
   }
 
+  // Whether the pedal was switched to the profile made here: "" before a
+  // profile is made, then "switched", or "failed" when the pedal refused.
+  let activation = $state<"" | "switched" | "failed">("");
+
   async function createProfile() {
     if (!profileId || !profileName) { err = "Pick an id and a name"; return; }
     busy = true; err = "";
     try {
       await createConfiguredProfile(profileId, profileName, profileKind, profileColor, kemperSetup);
-      step = "done";
     } catch (e) {
       err = String(e);
-    } finally {
       busy = false;
+      return;
     }
+    // This step is only reached on a pedal without an active profile, and a
+    // created profile is not active by itself. Without the switch the pedal
+    // stayed without a profile, and App opened this welcome a second time.
+    // The profile exists either way, so a refused switch still ends here,
+    // with the way to choose it by hand.
+    try {
+      await activateProfile(profileId);
+      activation = "switched";
+    } catch {
+      activation = "failed";
+    }
+    busy = false;
+    step = "done";
   }
 
   // Auto-fill id from name until the user edits the id field.
@@ -189,6 +205,17 @@
 
     {:else if step === "done"}
       <h1>You're all set</h1>
+      {#if activation === "switched"}
+        <p class="lede">
+          The pedal restarts with <strong>{profileName}</strong> as its active
+          profile. Bosun reconnects by itself.
+        </p>
+      {:else if activation === "failed"}
+        <p class="lede" role="alert">
+          <strong>{profileName}</strong> was created, but the pedal did not
+          switch to it. Choose it in the profile menu at the top.
+        </p>
+      {/if}
       <p class="lede">
         Head to <strong>Home</strong> for a quick status check, or jump
         straight to <strong>Patches</strong> to start editing.
