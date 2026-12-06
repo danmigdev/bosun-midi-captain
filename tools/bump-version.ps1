@@ -133,6 +133,15 @@ Set-VersionLine `
     -Replacement "`${1}`"$Version`"" `
     -ExpectedMatches 1
 
+# The guide (docs/guide) says at the top of every page which release it
+# describes: its "edition" and "edition_short" lines. Only those two lines are
+# rewritten; tools/guide_pages_test.py and verify-release-version.py check them.
+Set-VersionLine `
+    -Path (Join-Path $repoRoot "docs\guide\nav.json") `
+    -Pattern '(?m)^(\s*"edition(?:_short)?":\s*"(?:For Bosun )?)\d+\.\d+\.\d+(?=")' `
+    -Replacement "`${1}$Version" `
+    -ExpectedMatches 2
+
 # Android's versionName is READ AT GRADLE BUILD TIME from gen/android's own
 # tauri.properties - it is NOT derived from tauri.conf.json unless something
 # runs `tauri android build`/`cargo tauri android init` to regenerate it.

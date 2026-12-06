@@ -89,6 +89,15 @@ jobs:
           python tools/verify_firmware_package_test.py
           python tools/package_pi_setup_test.py
           python tools/sign_pi_package_test.py
+      # The guide (docs/guide) builds, every link, anchor and picture of it holds,
+      # and its edition line names this release. The picture tool's own tests
+      # need Pillow and skip themselves without it.
+      - name: Build the guide and check its pages, pictures and workflow
+        run: |
+          python -B tools/build_guide_site_test.py
+          python -B tools/guide_pages_test.py
+          python -B tools/guide_workflow_test.py
+          python -B tools/make_guide_pictures_test.py
 
   hub:
     name: Raspberry Pi hub (end-to-end)

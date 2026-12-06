@@ -30,6 +30,7 @@ class ReleaseVersionTests(unittest.TestCase):
             "firmware/CMakeLists.txt": 'project(BosunNative VERSION 1.2.3 LANGUAGES C CXX ASM)\nproject(BosunNative VERSION 1.2.3 LANGUAGES C)\n',
             "firmware/platform/rp2040/CMakeLists.txt": 'pico_set_program_version(${target} "1.2.3")\n',
             "tools/rpi-hub/bosun_hub/__init__.py": '"""Hub."""\n\n__version__ = "1.2.3"\n',
+            "docs/guide/nav.json": '{\n  "title": "Bosun guide",\n  "edition": "For Bosun 1.2.3",\n  "edition_short": "1.2.3"\n}\n',
         }
         sdk =self.root / "firmware/cmake/pico_sdk.cmake"
         sdk.parent.mkdir(parents=True, exist_ok=True)
@@ -135,6 +136,7 @@ class BumpVersionSmokeTests(unittest.TestCase):
             "firmware/include/bosun/protocol.h": '#define BOSUN_FIRMWARE_VERSION "1.2.3"\n#define BOSUN_PROTOCOL_RX_BYTES 26624u\n',
             "firmware/platform/rp2040/CMakeLists.txt": '    pico_set_program_name(${target} "Bosun MIDI Captain")\n    pico_set_program_version(${target} "1.2.3")\n',
             "tools/rpi-hub/bosun_hub/__init__.py": '"""Hub."""\n\n__version__ = "1.2.3"\n',
+            "docs/guide/nav.json": '{\n  "title": "Bosun guide",\n  "tagline": "Since 0.1.0.",\n  "edition": "For Bosun 1.2.3",\n  "edition_short": "1.2.3",\n  "sections": []\n}\n',
         }
         for name, contents in fixtures.items():
             path = self.root / name
@@ -171,6 +173,9 @@ class BumpVersionSmokeTests(unittest.TestCase):
         self.assertIn('name = "keep"\nversion = "4.5.6"', cargo_lock)
         self.assertIn(f'__version__ = "{version}"\n',
                       (self.root / "tools/rpi-hub/bosun_hub/__init__.py").read_text())
+        guide = json.loads((self.root / "docs/guide/nav.json").read_text())
+        self.assertEqual((guide["edition"], guide["edition_short"]), (f"For Bosun {version}", version))
+        self.assertEqual((guide["title"], guide["tagline"], guide["sections"]), ("Bosun guide", "Since 0.1.0.", []))
 
     def test_bump_advances_firmware_editor_and_android_version_code(self):
         result = self.run_bump("9.8.7")

@@ -31,6 +31,8 @@ def verify(root=ROOT, *, tag=None, package=None):
         "firmware/platform/rp2040/CMakeLists.txt": (r'pico_set_program_version\(\$\{target\}\s+"([^"]+)"\)', firmware_version, 1),
         # HUB_INFO reports it; Desktop requires the release after a Pi update.
         "tools/rpi-hub/bosun_hub/__init__.py": (r'^__version__\s*=\s*"([^"]+)"\s*$', release, 1),
+        # The guide says at the top of every page which release it describes.
+        "docs/guide/nav.json": (r'"edition(?:_short)?":\s*"(?:For Bosun )?([^"]+)"', release, 2),
     }
     for path, (pattern, wanted, count) in patterns.items():
         versions = re.findall(pattern, (root / path).read_text(encoding="utf-8"), re.MULTILINE)

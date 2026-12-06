@@ -1,0 +1,66 @@
+name: Publish the guide
+
+# Builds the guide's site from docs/guide with tools/build_guide_site.py and puts it on GitHub Pages
+# (https://danmigdev.github.io/bosun-midi-captain/). The builder looks up every link, anchor and picture of the site and refuses
+# an address outside it that is not the project's own: a site with one that does not hold is not made, and nothing is published.
+# When a release is published, from that release's tag, and by hand, from the branch it is started on. A pre-release leaves the
+# published guide as it is.
+# Only GitHub's own actions take part, each pinned to the commit of its release, and the build fetches nothing: the site is plain
+# files made by one script of the repository, with the standard library of Python. The job that builds may read; only the job
+# that publishes may write, and only to Pages.
+# Once, in the repository's settings: Pages with the source "GitHub Actions", and in the environment github-pages the release
+# tags (v*) among those that may deploy.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read                      # configure-pages reads the site's settings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build the guide, with every link of it looked up
+        run: python -B tools/build_guide_site.py --output build/guide-site
+      - name: Look up the links of the site as it was written
+        run: python -B tools/build_guide_site.py --check build/guide-site
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: build/guide-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write                     # to publish the site
+      id-token: write                  # deploy-pages proves with it that the site comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
