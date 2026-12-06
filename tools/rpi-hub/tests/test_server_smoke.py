@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 import sys
 import tempfile
 import urllib.request
@@ -20,6 +21,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bosun_hub.server import run  # noqa: E402
 from bosun_hub.server import MAX_CLIENT_LINE  # noqa: E402
 from tests.fake_pedal import FakePedal  # noqa: E402
+
+
+def _free_ports(count: int) -> list[int]:
+    """Ports that are free on 127.0.0.1 right now, all different.
+
+    Fixed numbers failed on Windows computers where the system reserves a block
+    that holds them: with Hyper-V or WSL, ranges such as 7998-8497 are excluded,
+    and binding 8090 or 8091 is refused (WinError 10013). The system never hands
+    out a reserved port, so it is asked for the ports instead.
+    """
+    sockets = [socket.socket() for _ in range(count)]
+    try:
+        for sock in sockets:
+            sock.bind(("127.0.0.1", 0))
+        return [sock.getsockname()[1] for sock in sockets]
+    finally:
+        for sock in sockets:
+            sock.close()
 
 
 async def _tcp_roundtrip(port: int) -> None:
@@ -71,25 +90,26 @@ def test_server_smoke():
         (stage / "index.html").write_text("<h1>stage kiosk</h1>", encoding="utf-8")
 
         pedal = FakePedal()
+        tcp_port, ws_port, http_port = _free_ports(3)
         server_task = asyncio.create_task(
             run(
                 f"tcp://127.0.0.1:{pedal.port}",
                 host="127.0.0.1",
-                tcp_port=9899,
-                ws_port=8091,
-                http_port=8090,
+                tcp_port=tcp_port,
+                ws_port=ws_port,
+                http_port=http_port,
                 stage_dir=stage,
             )
         )
         await asyncio.sleep(1.0)  # let the link sync and listeners bind
         try:
-            await _tcp_roundtrip(9899)
-            await _tcp_oversize_isolated(9899)
+            await _tcp_roundtrip(tcp_port)
+            await _tcp_oversize_isolated(tcp_port)
             # Rejecting one abusive client must not affect healthy clients.
-            await _tcp_roundtrip(9899)
-            await _ws_roundtrip(8091)
+            await _tcp_roundtrip(tcp_port)
+            await _ws_roundtrip(ws_port)
             body_html = await asyncio.get_event_loop().run_in_executor(
-                None, _http_get, 8090
+                None, _http_get, http_port
             )
             assert "stage kiosk" in body_html
         finally:
