@@ -514,7 +514,13 @@
     </label>
     <label class="patchcolor" title="Color shown on the pedal's screen (TFT) for this patch">
       Screen color
-      <ColorField bind:value={working.tft_color} onchange={patchMetaChanged} />
+      <!-- One-way value with a writeback, as for the LED colors below. A patch
+           without a color of its own (the placeholder App seeds while a patch
+           loads, or an older patch) must not get one just by being shown, and
+           Svelte refuses `bind:` with an undefined value on a prop that has a
+           fallback (props_invalid_value in development builds). -->
+      <ColorField value={working.tft_color ?? "#ffffff"}
+                  onchange={(hex) => { working.tft_color = hex; patchMetaChanged(); }} />
     </label>
   </header>
 
