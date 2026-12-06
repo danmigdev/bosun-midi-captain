@@ -16,6 +16,11 @@ tablet, computer or Raspberry Pi display. Android and Desktop can also handle
 the MIDI bridge; a Pi shares the Captain connection across the local network,
 and with Android over Bluetooth.
 
+The [**user guide**](https://danmigdev.github.io/bosun-midi-captain/) goes through
+installation, footswitches, Stage and connections one task at a time, with
+screenshots and short animations.
+
+[User guide](https://danmigdev.github.io/bosun-midi-captain/) ·
 [Download](#download-and-install) · [Setup and FAQ](docs/first-setup.md) ·
 [Connections](#connections) · [Editor](#configure-your-sounds) ·
 [Stage](#stage) · [Bosun Stand](#bosun-stand) · [Firmware updates](#update-firmware)

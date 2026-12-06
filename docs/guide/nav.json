@@ -1,0 +1,64 @@
+{
+  "title": "Bosun guide",
+  "tagline": "A guide to Bosun on the PaintAudio MIDI Captain: installation, footswitches, Stage, connections and updates.",
+  "edition": "For Bosun 0.8.8",
+  "edition_short": "0.8.8",
+  "about": "Bosun is free software under GPL-3.0-or-later. The pictures show the app with a simulated pedal; the picture of Bosun Stand is a CAD preview.",
+  "sections": [
+    {
+      "title": "Start",
+      "pages": [
+        {"page": "index", "label": "Welcome"},
+        {"page": "choose-your-setup", "label": "Choose your setup"},
+        {"page": "install", "label": "Install Bosun"},
+        {"page": "first-profile", "label": "Your first profile"},
+        {"page": "the-app", "label": "The app at a glance"}
+      ]
+    },
+    {
+      "title": "Build your sounds",
+      "pages": [
+        {"page": "profiles", "label": "Profiles"},
+        {"page": "patches", "label": "Patches"},
+        {"page": "footswitches", "label": "Footswitches"},
+        {"page": "quick-setup", "label": "Quick setup"},
+        {"page": "banks", "label": "Banks and rig switches"},
+        {"page": "expression-pedals", "label": "Expression pedals"},
+        {"page": "captain-screen", "label": "The Captain's screen and lights"},
+        {"page": "setlists", "label": "Setlists"}
+      ]
+    },
+    {
+      "title": "Play with Stage",
+      "pages": [
+        {"page": "stage", "label": "Stage"},
+        {"page": "stage-banks", "label": "Changing bank"},
+        {"page": "stage-tuner", "label": "Tuner"},
+        {"page": "stage-morph", "label": "Morph"},
+        {"page": "stage-appearance", "label": "Appearance"}
+      ]
+    },
+    {
+      "title": "Connect",
+      "pages": [
+        {"page": "connections", "label": "Ways to connect"},
+        {"page": "raspberry-pi", "label": "Raspberry Pi"},
+        {"page": "pi-wireless", "label": "Bluetooth and Wi-Fi with a Pi"},
+        {"page": "android", "label": "Android"}
+      ]
+    },
+    {
+      "title": "Keep it running",
+      "pages": [
+        {"page": "backup", "label": "Backups"},
+        {"page": "updating", "label": "Updating Bosun"},
+        {"page": "mini6", "label": "MIDI Captain Mini 6"},
+        {"page": "kemper-profiler", "label": "Kemper Head, Rack and Stage"},
+        {"page": "troubleshooting", "label": "Troubleshooting"},
+        {"page": "tested", "label": "What was tried"},
+        {"page": "stand", "label": "Bosun Stand"},
+        {"page": "about", "label": "Licence, privacy and support"}
+      ]
+    }
+  ]
+}
