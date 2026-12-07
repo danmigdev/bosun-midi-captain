@@ -34,6 +34,25 @@ A PROFILER profile was also run against the same Player. That tries what the two
 
 Morph with a real Kemper, from end to end, was not tried yet ([Morph](stage-morph.md)).
 
+## Release 0.9.0
+
+::: tried With a simulated pedal, and with the firmware built for a computer
+Release 0.9.0 brings the [starter layout](starter-layout.md) and the new patch that loads its own rig. Both are in the app; the Captain's firmware and the Raspberry Pi's programs changed only their version number.
+
+Tried:
+
+- the starter layout and a new patch in the app with a simulated pedal;
+- what the app writes for a starter layout, given to Bosun's firmware built to run on a computer, for a Kemper Player profile and for a PROFILER profile in Performance mode: the rig switches, an effect switch and the bank switch sent the MIDI they should.
+
+Not tried on hardware:
+
+- the starter layout and the new patch with a real Captain and a real Kemper;
+- the first profile made active from the welcome;
+- the Mini 6.
+
+Those are covered by automatic tests.
+:::
+
 ## Release 0.8.8
 
 ::: tried Raspberry Pi 3, 10-switch Captain, Kemper Player, Pixel 8 Pro
