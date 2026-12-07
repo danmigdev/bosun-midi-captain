@@ -36,6 +36,12 @@ Performance selection sends Bank Select plus Program Change, including all
 same identity. If a corresponding Bosun patch exists, an external Performance
 selection follows it without transmitting its entry actions again.
 
+In Performance Mode a new patch selects the slot of its own bank and slot in
+its **On enter** action. **Patches → Starter layout…** creates a patch for every
+slot of the Performances in use, with the same switches in each; see the
+[starter layout guide](guide/starter-layout.md). It is not offered in Browse
+Mode.
+
 Browse selection sends Program Change without Bank Select. Programs are
 assignments, not positions in a sorted rig list. An external Browse change
 updates the shared rig/effect state without automatically switching to an

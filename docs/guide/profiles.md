@@ -38,5 +38,6 @@ Everything on the **Patches**, **Editor**, **Setlist**, **Screen layout** and **
 
 ## Where to go next
 
-- [Patches](patches.md), to fill the profile.
+- [Starter layout](starter-layout.md), to fill a Kemper profile in one step.
+- [Patches](patches.md), to make them one at a time.
 - [Backups](backup.md), which save every profile at once.

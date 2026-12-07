@@ -23,8 +23,10 @@ Bosun does not find out the generation by itself, and it does not change the Kem
 | Performance | **Select Performance Slot**: a Performance from 1 to 125 and a slot from 1 to 5 | Fill and turn on the slots you use. |
 | Browse | **Select Browse MIDI Program**: a program from 0 to 127 | Give MIDI programs to rigs in the Browse pool. Some displays count them from 1 to 128. |
 
-Put the choice in the patch's **On enter**, so that stepping on the patch loads its rig ([footswitches](footswitches.md)).
+The choice is in the patch's **On enter**, so that stepping on the patch loads its rig ([footswitches](footswitches.md)).
 
+- In Performance mode, a new patch has it there already: the patch at bank 3, slot 2 selects slot 2 of Performance 3. The [starter layout](starter-layout.md) makes the patches of all the Performances you use in one step, with the same switches in each.
+- In Browse mode, put **Select Browse MIDI Program** there yourself, with the program that you gave the rig on the Kemper. The starter layout is not offered in Browse mode.
 - In Performance mode, a rig that you choose on the Kemper itself is followed by Bosun when a patch for it exists.
 - In Browse mode, a change on the Kemper updates the rig name and the effects, and Bosun stays on its patch. If you want Bosun to follow, fill in **Follow external Browse programs** in Settings: which program belongs to which bank and slot.
 - **Step Rig / Performance** steps as the mode on the Kemper says.

@@ -44,6 +44,10 @@ Backups and profiles made on a 10-switch Captain can be imported on a Mini 6. Wh
 
 On the 10-switch Captain, UP and DOWN often change bank. On a Mini 6, give two other switches that job with the [quick setup](quick-setup.md) recipe **Bank up / down**, or use a [long hold](banks.md#change-bank-with-your-feet).
 
+## Six switches for a Kemper
+
+For a Kemper profile, the [starter layout](starter-layout.md) offers a layout that fits six switches: A, B and C load rigs 1 to 3, 1 and 2 load rigs 4 and 5, and 3 changes bank, up with a press and down with a long hold. Change any of it in the window before you press **Create layout**.
+
 ## Help to try it
 
 If you try Bosun on a Mini 6, please [tell the project](https://github.com/danmigdev/bosun-midi-captain/issues):
