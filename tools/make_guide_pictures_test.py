@@ -152,6 +152,16 @@ class TheSimulatedPedal(unittest.TestCase):
                 self.assertIn(switch, pedal['hardware']['switches'])
         self.assertNotIn('expression', pictures.pedal_data(model='mini6')['devices']['live'])     # the Mini 6 has no expression jacks
 
+    def test_a_new_profile_has_no_patch_and_the_settings_the_firmware_gives_it(self):
+        for model in ('captain10', 'mini6'):
+            pedal = pictures.pedal_data(new=True, model=model)
+            self.assertEqual(pedal['patches']['live'], {})
+            self.assertEqual(pedal['active'], 'live')
+            wanted = {k: v for k, v in pictures.DEFAULT_DEVICE.items() if k != 'expression' or model == 'captain10'}
+            self.assertEqual(pedal['devices']['live'], wanted)
+            self.assertNotIn('preset_navigation', pedal['devices']['live'])            # the row of rig switches is not set yet
+        self.assertEqual(len(pictures.pedal_data()['patches']['live']), 13)            # the other pictures keep their rigs
+
     def test_a_pedal_without_a_profile_has_nothing_but_the_firmware(self):
         pedal = pictures.pedal_data(profiles=False, installable=True)
         self.assertEqual((pedal['profiles'], pedal['active'], pedal['patches'], pedal['devices']), ([], '', {}, {}))

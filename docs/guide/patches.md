@@ -17,10 +17,14 @@ Click its tile. The pedal changes to that patch, and the **Editor** opens with i
 
 ## Make a patch
 
+On a Kemper profile, the [starter layout](starter-layout.md) makes the patches of all your banks in one step. To make one patch:
+
 1. Click a **+** in the grid. Or press **+ New patch**, which asks for the **Bank**, the **Slot** and the **Name**, and offers the first free place.
 2. The Editor opens with the new patch. Type its **Patch name**.
 3. Set up its switches ([footswitches](footswitches.md), [quick setup](quick-setup.md)).
 4. Press **Save**.
+
+A new patch starts with every switch `unbound`. On a Kemper Player profile, and on a PROFILER profile in Performance mode, it loads the rig of its own place: its **On enter** has the rig of its bank and slot already. On other profiles, **On enter** is empty until you fill it.
 
 ![Four steps: the grid with a free place, the new patch in the Editor, the name FUSION typed in, and the grid with the new tile](images/patch-new-steps.gif "A new patch in four pictures, in the app with a simulated pedal: the free place, the new patch, its name, saved.")
 
@@ -51,5 +55,6 @@ A profile can hold up to 625 patches, in banks 1 to 125 with up to ten slots eac
 
 ## Where to go next
 
+- [Starter layout](starter-layout.md): the patches of a Kemper profile in one step.
 - [Footswitches](footswitches.md): what a patch's switches do.
 - [Banks and rig switches](banks.md): how many rigs a bank has, and switches that jump to a rig.

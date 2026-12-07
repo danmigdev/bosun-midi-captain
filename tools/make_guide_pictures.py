@@ -127,10 +127,11 @@ def kemper_patch(bank, slot, name, labels):
 
 
 def pedal_data(connected=True, present=True, connection=None, hub=False, profiles=True, storage=None, theme='dark', bridge=False,
-               firmware=None, hub_version=None, installable=False, model='captain10', profiler=False, free=()):
+               firmware=None, hub_version=None, installable=False, model='captain10', profiler=False, free=(), new=False):
     """What the simulated pedal holds and what the simulated host sees, for one page.
 
-    free: switches of the first rig of bank 3 that are left without a binding, for the pictures of a binding being made."""
+    free: switches of the first rig of bank 3 that are left without a binding, for the pictures of a binding being made.
+    new: the Kemper profile as the welcome leaves it: no patch yet, and the settings the firmware gives a new profile."""
     release, plugins = version(), manifest()
     hardware = dict(CAPTAIN) if model == 'captain10' else {**CAPTAIN, 'model': 'mini6', 'name': 'MIDI Captain Mini 6', 'switches': ['1', '2', '3', 'A', 'B', 'C'],
                                                             'rows': [['1', '2', '3'], ['A', 'B', 'C']], 'led_count': 18, 'expression_jacks': 0}
@@ -152,6 +153,10 @@ def pedal_data(connected=True, present=True, connection=None, hub=False, profile
         device['expression'][0].update(enabled=True, message={'type': 'kemper_wah', 'value': 0, 'channel': CHANNEL})
     else:
         del device['expression']
+    if new:
+        live, device = {}, json.loads(json.dumps(DEFAULT_DEVICE))
+        if not hardware['expression_jacks']:
+            del device['expression']
     synth_device = json.loads(json.dumps(DEFAULT_DEVICE))
     synth_device.update({'rigs_per_bank': 3, 'bank_count': 1})
     local = {'BOSUN_ONBOARDED': '1', 'BOSUN_SESSION': None, 'BOSUN_THEME': theme, 'BOSUN_UI_SCALE': '1', 'BOSUN_STAGE_THEME': None,
@@ -656,6 +661,39 @@ class Shots:
         self.go('Patches')
         self.frame('patch-new-steps')
 
+    def starter_layout(self):
+        """A new Kemper profile from an empty grid to three banks of rigs: the starter layout, and what it wrote on the pedal."""
+        dialog = '.modal[role=dialog]'
+        self.app(new=True)
+        self.go('Patches')
+        self.b.wait('document.querySelector(".starter-card")', 'the profile without patches')
+        self.frame('starter-layout-steps')
+        self.b.click('.starter-card button.primary')                  # Starter layout…
+        self.b.wait(f'document.querySelector("{dialog} .pedalrow")', 'the starter layout')
+        self.b.fill(f'{dialog} .banks input', '3')
+        self.b.wait(f'/Creates 15 patches: 3 banks of 5 rigs/.test(document.querySelector("{dialog} .summary")?.textContent.replace(/\\s+/g, " "))',
+                    'the three banks')
+        self.clean()
+        self.shot('starter-layout', dialog, pad=14)
+        self.frame('starter-layout-steps')
+        self.b.click(f'{dialog} .actions button.primary')              # Create layout
+        self.b.wait(f'!document.querySelector("{dialog}")', 'the layout, written', 40)
+        self.b.wait('document.querySelectorAll("button.tile.filled").length === 15', 'the fifteen patches')
+        made = self.pedal('return {saved: Object.keys(pedal.saved.live).length, drafts: Object.keys(pedal.drafts).length, '
+                          'row: pedal.devices.live.preset_navigation.switches, patch: pedal.saved.live["2/4"], current: pedal.current};')
+        require(made['saved'] == 15 and made['drafts'] == 0, f'the layout is fifteen saved patches: {made["saved"]} saved, {made["drafts"]} not')
+        require(made['row'] == {'A': 1, 'B': 2, 'C': 3, 'D': 4, 'down': 5}, f'the bottom row loads the rigs: {made["row"]}')
+        require(made['patch']['on_enter']['messages'] == [{'type': 'kemper_rig', 'bank': 2, 'rig': 4, 'channel': 1}],
+                f'a patch loads the rig of its place: {made["patch"]["on_enter"]}')
+        require([b['switch'] for b in made['patch']['bindings']] == ['1', '2', '3', '4', 'up'], 'the rig switches are left unbound')
+        require(made['current'] == {'bank': 1, 'slot': 1}, f'the pedal is on the first patch: {made["current"]}')
+        sent = [m['type'] for m in self.b.evaluate('window.__guidePedal.commands')]
+        require(sent.count('PUT_GLOBAL') == 1 and sent.count('PUT_PATCH') == 15 and sent.count('SAVE_NOW') == 15 and 'SWITCH_PATCH' in sent,
+                'one write of the settings, fifteen patches each saved, and the pedal switched to the first')
+        time.sleep(0.8)
+        self.clean()
+        self.frame('starter-layout-steps')
+
     def editor(self):
         """A patch in the editor: the map of the pedal and its switches, and one of them open."""
         self.app(size=(1120, 1800))
@@ -910,7 +948,8 @@ class Shots:
 
     def run(self, only=None):
         views = {'connect': self.connect, 'bluetooth': self.bluetooth, 'home': self.home, 'setup_guide': self.setup_guide, 'install': self.install,
-                 'first_profile': self.first_profile, 'profiles': self.profiles, 'patches': self.patches, 'editor': self.editor,
+                 'first_profile': self.first_profile, 'profiles': self.profiles, 'patches': self.patches,
+                 'starter_layout': self.starter_layout, 'editor': self.editor,
                  'quick_setup': self.quick_setup, 'simulate': self.simulate, 'settings': self.settings, 'pi_settings': self.pi_settings,
                  'screen_layout': self.screen_layout, 'setlist': self.setlist, 'maintenance': self.maintenance, 'update': self.update,
                  'pi_update': self.pi_update, 'mini6': self.mini6, 'profiler': self.profiler, 'stage': self.stage, 'stage_pi': self.stage_pi,

@@ -8,7 +8,7 @@ In the **Editor** you decide what each switch of the Captain does while a patch 
 
 - **Pedal map:** the Captain from above. A switch with a light and a name is in use in this patch.
 - **Patch name** and **Screen color:** how the patch is called and in which colour its name is drawn on the Captain's screen.
-- **On enter** and **On exit:** what is sent once when the patch becomes current, and once when you leave it. A Kemper patch normally loads its rig in **On enter**.
+- **On enter** and **On exit:** what is sent once when the patch becomes current, and once when you leave it. A Kemper patch normally loads its rig in **On enter**, and a new patch has its own rig there already ([patches](patches.md#make-a-patch)).
 - **The list of switches:** one line each, with its mode, its label and its light. `unbound` means the switch does nothing in this patch.
 - **Undo** and **Redo** take back and repeat your last changes.
 

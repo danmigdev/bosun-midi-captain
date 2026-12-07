@@ -22,7 +22,7 @@ Bosun Desktop and Bosun on Android are the same app. This page says what is wher
 | --- | --- |
 | **Home** | The state of the pedal: connection, firmware, active profile, current patch. |
 | **Stage** | The display for playing ([Stage](stage.md)). |
-| **Patches** | All patches of the profile in a grid ([patches](patches.md)). |
+| **Patches** | All patches of the profile in a grid, and the starter layout that makes them for a Kemper ([patches](patches.md), [starter layout](starter-layout.md)). |
 | **Editor** | One patch: its name and its switches ([footswitches](footswitches.md), [quick setup](quick-setup.md)). |
 | **Setlist** | Your gig in song order ([setlists](setlists.md)). |
 | **Screen layout** | What the Captain's own screen shows ([the Captain's screen and lights](captain-screen.md)). |

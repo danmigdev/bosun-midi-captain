@@ -14,7 +14,7 @@ Quick setup does the common jobs for you. You say which switches to use, and Bos
 
 ![Three steps: the list of recipes, Tap tempo open with switch 4 chosen, and the Switches tab where switch 4 now says Tap](images/quick-setup-steps.gif "A recipe in three pictures, in the app with a simulated pedal: the recipes, Tap tempo on switch 4, applied.")
 
-A recipe changes the open patch only. To have the same switch in every bank, close the [lock of its column](patches.md#the-same-switches-in-every-bank) first, or apply the recipe in each patch.
+A recipe changes the open patch only. For rig, effect and bank switches in all patches of a Kemper profile at once, use the [starter layout](starter-layout.md). To have the same switch in every bank, close the [lock of its column](patches.md#the-same-switches-in-every-bank) first, or apply the recipe in each patch.
 
 ## The recipes
 

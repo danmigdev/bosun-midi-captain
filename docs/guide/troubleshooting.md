@@ -57,6 +57,18 @@ Find what you see, read why, and do what it says. If nothing here fits, [ask the
 - With the Captain and the Kemper on USB at a computer or phone: the top bar must say **Bridge ON** ([ways to connect](connections.md#the-midi-bridge)).
 - With two MIDI cables: check both, and leave the Kemper's USB cable out.
 
+### A rig switch does nothing in some patches
+
+**Why:** a switch of the **Preset navigation row** loads its rig only in a patch that leaves that switch `unbound`. A patch can have the switch bound to an action that sends nothing, as patches made by earlier versions of the app have.
+
+**Do:** open the patch in the **Editor**, open the switch and press **Unbind switch**. To do it in all patches of a Kemper profile at once, run the [starter layout](starter-layout.md) with **Give the existing patches these switches too** ticked: it replaces what their switches do.
+
+### Stepping on a patch does not load its rig
+
+**Why:** the patch sends nothing when it becomes current: its **On enter** is empty.
+
+**Do:** open the patch in the **Editor** and add the rig to **On enter**, for example **Kemper Player · Select Rig** with the bank and the rig ([footswitches](footswitches.md)). The [starter layout](starter-layout.md) with the box for existing patches ticked does it for every patch that sends nothing on enter.
+
 ### The top bar says Bridge OFF
 
 **Why:** the bridge between the Captain and the Kemper is not running.

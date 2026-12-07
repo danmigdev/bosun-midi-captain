@@ -65,7 +65,8 @@ class TheGuideOfTheRepository(unittest.TestCase):
                 self.assertNotIn(b'github.io', data, name)
 
     def test_it_has_what_a_player_needs(self):
-        for page in ('index', 'choose-your-setup', 'install', 'first-profile', 'the-app', 'profiles', 'patches', 'footswitches', 'quick-setup', 'banks',
+        for page in ('index', 'choose-your-setup', 'install', 'first-profile', 'the-app', 'profiles', 'patches', 'starter-layout', 'footswitches',
+                     'quick-setup', 'banks',
                      'expression-pedals', 'captain-screen', 'setlists', 'stage', 'stage-banks', 'stage-tuner', 'stage-morph', 'stage-appearance',
                      'connections', 'raspberry-pi', 'pi-wireless', 'android', 'backup', 'updating', 'mini6', 'kemper-profiler', 'troubleshooting',
                      'tested', 'stand', 'about'):

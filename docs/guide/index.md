@@ -19,6 +19,7 @@ Installing Bosun replaces the firmware of your Captain. Before anything is writt
 ## What Bosun does
 
 - **Your footswitches.** Each switch gets its own action for a press, a hold or a release, with a label and a colour ([footswitches](footswitches.md)).
+- **A Kemper profile in one step.** Rig, effect and bank switches for every bank you use, without making each patch by hand ([starter layout](starter-layout.md)).
 - **Ready-made setups.** Tuner, tap tempo, bank up and down in a few clicks, without knowing a MIDI message ([quick setup](quick-setup.md)).
 - **Banks and rigs.** As many rigs in a bank as your device has, and switches that jump straight to a rig ([banks and rig switches](banks.md)).
 - **Profiles.** One pedal, several devices or bands, each with its own patches ([profiles](profiles.md)).

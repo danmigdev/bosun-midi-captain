@@ -137,6 +137,9 @@ patches and choose **Save**. To update its firmware, follow
 
 - **Profiles** keep configurations for different devices or setups separate.
 - **Patches** assigns switch press, release and hold actions, labels and LED colours.
+- **Patches → Starter layout…** sets a Kemper profile up in one step: a patch for
+  every rig of the banks you use, with rig, effect and bank switches in each. See
+  the [guide](https://danmigdev.github.io/bosun-midi-captain/starter-layout.html).
 - **Settings → Banks** controls rigs per bank and the navigation range;
   see [bank layout](docs/bank-layout.md).
 - **Quick setup** applies the available recipe for the selected profile.

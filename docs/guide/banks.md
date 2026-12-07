@@ -25,7 +25,7 @@ These two numbers describe the layout in Bosun. They do not change what a patch 
 
 ## Switches that load a rig
 
-With the **Preset navigation row** a switch loads a rig of the current bank, in every patch, without a binding in each one.
+With the **Preset navigation row** a switch loads a rig of the current bank, in every patch, without a binding in each one. The [starter layout](starter-layout.md) fills this row for you.
 
 1. Open **Settings**, **Preset navigation row**.
 2. Beside each switch that should load a rig, type the number of the slot. Leave the others empty.
@@ -35,7 +35,8 @@ With the **Preset navigation row** a switch loads a rig of the current bank, in 
 
 - The switch's light has the colour of the bank: bright on the rig that plays, dim on the others.
 - Stage shows the rig's name on that tile.
-- A patch that gives the same switch its own action wins: the row is used only where the patch leaves the switch `unbound`.
+- A patch that gives the same switch its own action wins: the row is used only where the patch leaves the switch `unbound`. A switch that is bound to an action that sends nothing counts as bound: if a rig switch does nothing in a patch, open that switch in the Editor and press **Unbind switch**.
+- The rig is loaded only where that slot of the bank has a patch.
 
 ## Change bank with your feet
 

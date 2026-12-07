@@ -20,6 +20,7 @@
       "pages": [
         {"page": "profiles", "label": "Profiles"},
         {"page": "patches", "label": "Patches"},
+        {"page": "starter-layout", "label": "Starter layout"},
         {"page": "footswitches", "label": "Footswitches"},
         {"page": "quick-setup", "label": "Quick setup"},
         {"page": "banks", "label": "Banks and rig switches"},
