@@ -1,8 +1,8 @@
 {
   "title": "Bosun guide",
   "tagline": "A guide to Bosun on the PaintAudio MIDI Captain: installation, footswitches, Stage, connections and updates.",
-  "edition": "For Bosun 0.8.8",
-  "edition_short": "0.8.8",
+  "edition": "For Bosun 0.9.0",
+  "edition_short": "0.9.0",
   "about": "Bosun is free software under GPL-3.0-or-later. The pictures show the app with a simulated pedal; the picture of Bosun Stand is a CAD preview.",
   "sections": [
     {

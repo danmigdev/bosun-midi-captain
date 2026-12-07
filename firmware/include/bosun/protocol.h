@@ -4,7 +4,7 @@
 #include "bosun/runtime.h"
 #include "bosun/shortcuts.h"
 
-#define BOSUN_FIRMWARE_VERSION "0.8.8"
+#define BOSUN_FIRMWARE_VERSION "0.9.0"
 #define BOSUN_PROTOCOL_RX_BYTES 26624u
 #define BOSUN_PROTOCOL_TX_BYTES 30720u
 #define BOSUN_PROTOCOL_TOKENS 1792u
