@@ -349,6 +349,10 @@
   let activeProfile = $state<import("./lib/protocol").ProfileInfo | null>(null);
   let hasActiveProfile = $derived<boolean>(!!deviceInfo?.profile);
   let patches = $state<PatchSummary[]>([]);
+  // `patches` is empty both for a profile without patches and before the
+  // pedal's list arrived. Only the first is a reason to say "no patches yet":
+  // true once a list came in, false again wherever `patches` is emptied.
+  let patchListSeen = $state(false);
   let dirtyIds = $state<Array<{ bank: number; slot: number }>>([]);
   let manifest = $state<Manifest | null>(null);
   let currentPatch = $state<{ bank: number; slot: number; patch: Patch } | null>(null);
@@ -490,7 +494,7 @@
       busy = true; error = "";
       // Clear UI immediately so user sees the transition happening
       deviceInfo = null; manifest = null; currentPatch = null;
-      patches = []; dirtyIds = [];
+      patches = []; patchListSeen = false; dirtyIds = [];
       globalDevice = null; activeKind = "";
       manifestRetries = 0; manifestGaveUp = false; manifestFallbackActive = false;
       try { await disconnect(); } catch {}
@@ -542,7 +546,7 @@
         connected = await isConnected();
         if (connected) {
           deviceInfo = null; manifest = null; currentPatch = null;
-          patches = []; dirtyIds = [];
+          patches = []; patchListSeen = false; dirtyIds = [];
           globalDevice = null; activeKind = "";
           manifestRetries = 0; manifestGaveUp = false; manifestFallbackActive = false;
           await refetchAll();
@@ -660,7 +664,7 @@
     }
     connected = false;
     deviceInfo = null; manifest = null; currentPatch = null;
-    patches = []; dirtyIds = [];
+    patches = []; patchListSeen = false; dirtyIds = [];
     globalDevice = null; activeKind = "";
     manifestRetries = 0; manifestGaveUp = false; manifestFallbackActive = false;
     try { await disconnect(); } catch {}
@@ -1002,7 +1006,7 @@
       if (!networkSession) await stopBridge();
       connected = false; deviceInfo = null; manifest = null;
       currentPatch = null;
-      patches = []; dirtyIds = [];
+      patches = []; patchListSeen = false; dirtyIds = [];
       globalDevice = null; activeKind = ""; error = "";
     } catch (e) { error = String(e); }
     finally { busy = false; }
@@ -1336,6 +1340,7 @@
         break;
       case "PATCH_LIST":
         patches = msg.patches;
+        patchListSeen = true;
         break;
       case "DIRTY":
         dirtyIds = msg.patches;
@@ -1737,7 +1742,7 @@
             <PatchActions {patches} currentPatchEnvelope={currentPatch} {rigsPerBank} {bankCount}
                           {manifest} {activeKind} device={globalDevice} ready={!!globalDevice} />
           </header>
-          {#if starterOffered && patches.length === 0}
+          {#if starterOffered && patchListSeen && patches.length === 0}
             <div class="starter-card">
               <p>This profile has no patches yet.</p>
               <p class="muted">
@@ -2055,7 +2060,7 @@
       onClose={() => showOnboarding = false} />
   {/if}
   {#if showStarter && starterOffered}
-    <StarterLayout {manifest} {activeKind} device={globalDevice} {patches} {hardware}
+    <StarterLayout {manifest} {activeKind} device={globalDevice} {hardware}
       onWritten={starterWritten}
       onClose={() => showStarter = false} />
   {/if}

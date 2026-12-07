@@ -2,14 +2,14 @@
   // Starter layout dialog: the banks in use and what each switch does, then
   // one run that writes a patch for every rig of those banks. The plan and the
   // run are in lib/starter-layout.ts; this is the form around them.
-  import { untrack } from "svelte";
-  import { cmd, sendAndAwait, type Manifest, type PatchSummary } from "../lib/protocol";
+  import { onMount, untrack } from "svelte";
+  import { cmd, sendAndAwait, type Manifest } from "../lib/protocol";
   import { getBankCount } from "../lib/bank-layout";
   import { CAPTAIN_10, type HardwareLayout } from "../lib/hardware";
   import {
     STARTER_DEFAULT_BANKS, StarterLayoutError, applyStarterLayout, defaultChoice, loadChoice, roleRig, saveChoice,
-    ROLE_BANK_BOTH, starterBanks, starterKit, starterPlan, type StarterChoice, type StarterMessage, type StarterOutcome, type StarterPlan,
-    type StarterResult, type StarterRole,
+    ROLE_BANK_BOTH, starterBanks, starterKit, starterPlan, type StarterChoice, type StarterMessage, type StarterOutcome, type StarterPlace,
+    type StarterPlan, type StarterResult, type StarterRole,
   } from "../lib/starter-layout";
 
   type Props = {
@@ -17,24 +17,48 @@
     activeKind: string;
     /** The active profile's settings. */
     device: Record<string, unknown> | null;
-    patches: PatchSummary[];
     hardware?: HardwareLayout;
     /** After every run that wrote something, complete or not: the pedal's
      *  patches and settings are to be read again. */
     onWritten?: (outcome: StarterOutcome) => void;
     onClose: () => void;
   };
-  let { manifest, activeKind, device, patches, hardware = CAPTAIN_10, onWritten, onClose }: Props = $props();
+  let { manifest, activeKind, device, hardware = CAPTAIN_10, onWritten, onClose }: Props = $props();
 
   let kit = $derived(starterKit(manifest, activeKind, device));
   let maxBank = $derived(kit?.select.maxBank ?? 1);
 
-  // Banks offered at first: the default, or as many as the profile has
-  // already, so a second run starts from what is there.
-  let banks = $state<number | null>(untrack(() => {
-    const highest = Math.max(0, ...patches.map(patch => patch.bank).filter(bank => bank <= maxBank));
-    return Math.min(maxBank, Math.max(STARTER_DEFAULT_BANKS, highest));
-  }));
+  // Which places have a patch is read from the pedal, here and again when a
+  // run starts. The app's own copy of the list is empty until the pedal's
+  // list arrives: a plan made from it too early would take every place for
+  // free and write over the patches of the profile.
+  let places = $state.raw<StarterPlace[] | null>(null);
+  let listError = $state("");
+  let banks = $state<number | null>(untrack(() => Math.min(maxBank, STARTER_DEFAULT_BANKS)));
+  let banksTouched = false;
+
+  async function readPlaces(): Promise<StarterPlace[]> {
+    const reply = await sendAndAwait({ type: "LIST_PATCHES" }, 10000);
+    if (reply.type !== "PATCH_LIST" || !Array.isArray(reply.patches)) throw new Error("the pedal did not send its patch list");
+    return reply.patches.map(({ bank, slot }) => ({ bank, slot }));
+  }
+
+  async function refresh() {
+    listError = "";
+    try {
+      const read = await readPlaces();
+      places = read;
+      // Banks offered at first: the default, or as many as the profile has
+      // already, so a second run starts from what is there.
+      if (!banksTouched) {
+        const highest = Math.max(0, ...read.map(place => place.bank).filter(bank => bank <= maxBank));
+        banks = Math.min(maxBank, Math.max(STARTER_DEFAULT_BANKS, highest));
+      }
+    } catch (failure) {
+      listError = failure instanceof Error ? failure.message : String(failure);
+    }
+  }
+  onMount(() => { void refresh(); });
   let choice = $state<StarterChoice>(untrack(() => (kit ? loadChoice(kit, hardware) : {})));
   let replaceExisting = $state(false);
   let running = $state(false);
@@ -42,10 +66,11 @@
   let error = $state("");
 
   let validBanks = $derived(kit ? starterBanks(kit, banks) : null);
-  // The plan follows the patch list, except during a run: the list is read
-  // again while patches are written, and the run's own plan is the one shown.
+  // The plan follows the list that was read, except during a run, which makes
+  // its own from a list read at that moment: that one is shown while it runs.
   let runningPlan = $state.raw<StarterPlan | null>(null);
-  let livePlan = $derived(kit && validBanks !== null ? starterPlan(kit, hardware, validBanks, choice, patches) : null);
+  let livePlan = $derived(kit && validBanks !== null && places !== null
+    ? starterPlan(kit, hardware, validBanks, choice, places) : null);
   let plan = $derived(runningPlan ?? livePlan);
   let writes = $derived(plan ? plan.create.length + (replaceExisting ? plan.existing.length : 0) : 0);
   let nothingToDo = $derived(!!plan && writes === 0 && !plan.deviceChanged);
@@ -88,34 +113,46 @@
   }
 
   async function run() {
-    if (!kit || !plan || running || nothingToDo) return;
-    const wasEmpty = patches.length === 0;
-    const total = writes;
-    runningPlan = plan;
-    running = true; error = ""; progress = { done: 0, total };
+    if (!kit || validBanks === null || !plan || running || nothingToDo) return;
+    running = true; error = ""; progress = null;
     saveChoice(hardware, choice);
     let result: StarterResult = { created: 0, updated: 0 };
-    let complete = false;
+    let complete = false, started = false, wasEmpty = false, total = 0;
     try {
-      result = await applyStarterLayout(kit, runningPlan, replaceExisting, {
-        send,
-        putGlobal: next => cmd.putGlobal(next),
-        progress: (done, total) => { progress = { done, total }; },
-      });
-      complete = true;
+      // The list as it is now decides which places are free, not the one the
+      // window was opened with.
+      const fresh = await readPlaces();
+      places = fresh;
+      wasEmpty = fresh.length === 0;
+      const runPlan = starterPlan(kit, hardware, validBanks, choice, fresh);
+      total = runPlan.create.length + (replaceExisting ? runPlan.existing.length : 0);
+      if (total > 0 || runPlan.deviceChanged) {
+        runningPlan = runPlan;
+        progress = { done: 0, total };
+        started = true;
+        result = await applyStarterLayout(kit, runPlan, replaceExisting, {
+          send,
+          putGlobal: next => cmd.putGlobal(next),
+          progress: (done, all) => { progress = { done, total: all }; },
+        });
+        complete = true;
+      }
     } catch (failure) {
       if (failure instanceof StarterLayoutError) result = failure.result;
+      const reason = failure instanceof Error ? failure.message : String(failure);
       const written = result.created + result.updated;
-      error = `Stopped after ${written} of ${total} patches: `
-        + `${failure instanceof Error ? failure.message : String(failure)}. `
-        + (written ? "The patches written so far are saved. " : "")
-        + "Check the connection and run the starter layout again: it continues where it stopped.";
+      error = started
+        ? `Stopped after ${written} of ${total} patches: ${reason}. `
+          + (written ? "The patches written so far are saved. " : "")
+          + "Check the connection and run the starter layout again: it continues where it stopped."
+        : `The pedal's patches could not be read: ${reason}. Nothing was written. Check the connection and try again.`;
     } finally {
       running = false;
       runningPlan = null;
-      onWritten?.({ ...result, complete, wasEmpty });
+      if (started) onWritten?.({ ...result, complete, wasEmpty });
     }
     if (complete) onClose();
+    else void refresh();        // what the summary says follows what is on the pedal now
   }
 </script>
 
@@ -138,7 +175,8 @@
     </p>
 
     <label class="banks">Banks you use
-      <input type="number" min="1" max={maxBank} step="1" bind:value={banks} disabled={running} />
+      <input type="number" min="1" max={maxBank} step="1" bind:value={banks} disabled={running}
+             oninput={() => { banksTouched = true; }} />
       <span class="hint">1 to {maxBank}, with {kit.rigs} rigs each. Run this again later to add banks.</span>
     </label>
 
@@ -184,8 +222,15 @@
       </p>
     {/if}
 
-    {#if !plan}
+    {#if validBanks === null}
       <p class="warn" role="alert">Enter a whole number of banks from 1 to {maxBank}.</p>
+    {:else if !plan && listError}
+      <p class="warn" role="alert">
+        The pedal's patches could not be read: {listError}.
+        <button type="button" class="link" onclick={refresh}>Read again</button>
+      </p>
+    {:else if !plan}
+      <p class="note" role="status">Reading the pedal's patches…</p>
     {:else}
       <p class="summary">
         {#if plan.create.length}
@@ -218,6 +263,8 @@
         <progress value={progress.done} max={Math.max(1, progress.total)}></progress>
         <span>Writing {progress.done} of {progress.total}…</span>
       </div>
+    {:else if running}
+      <p class="note" role="status">Reading the pedal's patches…</p>
     {/if}
     {#if error}<p class="warn" role="alert">{error}</p>{/if}
 
