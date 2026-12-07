@@ -77,3 +77,38 @@ describe("Onboarding first profile", () => {
     expect(screen.getByRole("button", { name: /Create/ })).not.toBeDisabled();
   });
 });
+
+describe("Onboarding last step", () => {
+  const channel = { type: "int" as const, min: 1, max: 16, default: 1 };
+  const manifest = {
+    core_messages: {},
+    plugins: {
+      kemper_player: { label: "Kemper Player", version: "1", messages: { kemper_rig: {
+        label: "Select Rig",
+        params: { bank: { type: "int" as const, min: 1, max: 25, default: 1 }, rig: { type: "int" as const, min: 1, max: 5, default: 1 }, channel },
+      } } },
+    },
+  };
+
+  async function createWith(kind: string) {
+    render(Onboarding, { connected: true, hasActiveProfile: false, manifest, onClose: vi.fn() });
+    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    await fireEvent.change(screen.getByLabelText("Target device"), { target: { value: kind } });
+    await fireEvent.input(screen.getByPlaceholderText("e.g. Live rig"), { target: { value: "Live" } });
+    await fireEvent.click(screen.getByRole("button", { name: /Create/ }));
+    await screen.findByRole("heading", { name: "You're all set" });
+  }
+
+  it("points a Kemper profile at the starter layout", async () => {
+    await createWith("kemper_player");
+    expect(created.createConfiguredProfile).toHaveBeenCalledWith("live", "Live", "kemper_player", expect.any(String), expect.anything());
+    expect(screen.getByText(/it sets up your rigs, banks and effect switches in one step/)).toBeInTheDocument();
+    expect(screen.queryByText(/jump\s+straight to/)).toBeNull();
+  });
+
+  it("keeps the general way on for a profile without rigs to select", async () => {
+    await createWith("other");
+    expect(screen.queryByText(/Starter layout/)).toBeNull();
+    expect(screen.getByText(/jump\s+straight to/)).toBeInTheDocument();
+  });
+});

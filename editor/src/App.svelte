@@ -26,6 +26,9 @@
   import { type LinkConfig, resolveLinkedPatches, applyLockToggle } from "./lib/patch-links";
   import PatchActions from "./components/PatchActions.svelte";
   import { getBankCount, getRigsPerBank } from "./lib/bank-layout";
+  import { newPatchAt } from "./lib/new-patch";
+  import StarterLayout from "./components/StarterLayout.svelte";
+  import { starterKit, type StarterOutcome } from "./lib/starter-layout";
   import Settings from "./components/Settings.svelte";
   import ProfilePicker from "./components/ProfilePicker.svelte";
   import TftLayout from "./components/TftLayout.svelte";
@@ -1135,21 +1138,13 @@
 
   // Click a placeholder cell in the patches grid to materialize a
   // blank patch at that (bank, slot) and drop straight into the
-  // editor. The patch is created with sensible defaults; the user
+  // editor. Its switches start unbound, and on a profile that can select a
+  // rig it loads the rig of its own place (lib/new-patch.ts); the user
   // can edit name, color, bindings from there.
   async function createBlankPatch(bank: number, slot: number) {
-    const { defaultLedFor } = await import("./lib/switch-colors");
-    const blank: Patch = {
-      name: `Patch ${String(bank).padStart(2,"0")}/${String(slot).padStart(2,"0")}`,
-      tft_color: "#00ff88",
-      bindings: hardware.switches.map(sw => ({
-        switch: sw,
-        mode: "tap",
-        label: "",
-        led: { on: defaultLedFor(sw) },
-        actions: { press: { messages: [] } },
-      })),
-    };
+    const blank: Patch = newPatchAt(
+      `Patch ${String(bank).padStart(2,"0")}/${String(slot).padStart(2,"0")}`,
+      bank, slot, manifest, activeKind, globalDevice);
     try {
       await cmd.putPatch(bank, slot, blank);
       await cmd.listPatches();
@@ -1161,6 +1156,23 @@
         }));
       } catch {}
     }
+  }
+
+  // Starter layout (lib/starter-layout.ts): offered where the active profile
+  // selects rigs by bank and number. After a run, complete or not, the patch
+  // list and the settings are read again from the pedal, which is the truth.
+  let showStarter = $state(false);
+  let starterOffered = $derived(!!globalDevice && !!starterKit(manifest, activeKind, globalDevice));
+  function starterWritten(result: StarterOutcome) {
+    // A profile that had no patch plays none yet: put the pedal on the first
+    // one, as + New patch does with the patch it makes.
+    const first = result.wasEmpty && result.created > 0;
+    cmd.getGlobal().catch(() => {});
+    cmd.listPatches().then(() => { if (first) return cmd.switchPatch(1, 1); }).catch(() => {});
+    if (!result.complete) return;
+    const made = `${result.created} patch${result.created === 1 ? "" : "es"} created`;
+    const changed = result.updated ? `, ${result.updated} updated` : "";
+    showToast("ok", result.created || result.updated ? `Starter layout: ${made}${changed}` : "Starter layout: rig switches set");
   }
 
   async function openPatchInEditor(bank: number, slot: number) {
@@ -1719,8 +1731,25 @@
         {:else if page === "patches"}
           <header class="pageHead">
             <h2>Patches</h2>
-            <PatchActions {patches} currentPatchEnvelope={currentPatch} {rigsPerBank} {bankCount} {hardware} ready={!!globalDevice} />
+            {#if starterOffered}
+              <button onclick={() => showStarter = true}>Starter layout…</button>
+            {/if}
+            <PatchActions {patches} currentPatchEnvelope={currentPatch} {rigsPerBank} {bankCount}
+                          {manifest} {activeKind} device={globalDevice} ready={!!globalDevice} />
           </header>
+          {#if starterOffered && patches.length === 0}
+            <div class="starter-card">
+              <p>This profile has no patches yet.</p>
+              <p class="muted">
+                The starter layout makes a patch for every rig of the banks you
+                use, with switches that load the rigs, turn effects on and off
+                and change bank. It takes one step.
+              </p>
+              <div class="row toolbar">
+                <button class="primary" onclick={() => showStarter = true}>Starter layout…</button>
+              </div>
+            </div>
+          {/if}
           {#if !globalDevice}
             {#if settingsLoadError}
               <p role="alert">Could not load this profile's bank layout.</p>
@@ -2024,6 +2053,11 @@
       {manifest}
       {hardware}
       onClose={() => showOnboarding = false} />
+  {/if}
+  {#if showStarter && starterOffered}
+    <StarterLayout {manifest} {activeKind} device={globalDevice} {patches} {hardware}
+      onWritten={starterWritten}
+      onClose={() => showStarter = false} />
   {/if}
 
   {#if toast}
@@ -2525,6 +2559,17 @@
     font-size: 0.76rem;
   }
   .fallback-banner__retry:hover { background: rgba(217,155,111,0.12); }
+
+  /* Patches page of a profile without patches: where the starter layout is. */
+  .starter-card {
+    max-width: 640px; margin-bottom: 1rem;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px; padding: 0.85rem 1rem;
+  }
+  .starter-card p { margin: 0 0 0.55rem; line-height: 1.5; color: var(--text); }
+  .starter-card p.muted { color: var(--text-muted); font-size: 0.85rem; }
+  .starter-card .toolbar { margin-top: 0.4rem; }
 
   .manifest-error {
     max-width: 640px;

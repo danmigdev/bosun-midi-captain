@@ -1,20 +1,23 @@
 <script lang="ts">
-  import { cmd, patchIdOf, type BindingMode, type Patch, type PatchSummary } from "../lib/protocol";
-  import { defaultLedFor } from "../lib/switch-colors";
+  import { cmd, patchIdOf, type Manifest, type Patch, type PatchSummary } from "../lib/protocol";
   import { getBankCount, getRigsPerBank, DEFAULT_RIGS_PER_BANK, MAX_BANKS, nextFreePatch } from "../lib/bank-layout";
-  import { CAPTAIN_10, type HardwareLayout } from "../lib/hardware";
+  import { newPatchAt } from "../lib/new-patch";
 
   type Props = {
     patches: PatchSummary[];
     currentPatchEnvelope: { bank: number; slot: number; patch: Patch } | null;
     rigsPerBank?: number;
     bankCount?: number;
-    /** Connected model: new patches bind exactly its switches. */
-    hardware?: HardwareLayout;
+    /** The active profile's manifest, kind and settings: on a profile that can
+     *  select a rig, a new patch loads the rig of its own place. */
+    manifest?: Manifest | null;
+    activeKind?: string;
+    device?: Record<string, unknown> | null;
     ready?: boolean;
   };
 
-  let { patches, currentPatchEnvelope, rigsPerBank = DEFAULT_RIGS_PER_BANK, bankCount = MAX_BANKS, hardware = CAPTAIN_10, ready = true }: Props = $props();
+  let { patches, currentPatchEnvelope, rigsPerBank = DEFAULT_RIGS_PER_BANK, bankCount = MAX_BANKS,
+    manifest = null, activeKind = "", device = null, ready = true }: Props = $props();
   let configuredSlots = $derived(getRigsPerBank({ rigs_per_bank: rigsPerBank }));
   let configuredBanks = $derived(getBankCount({ bank_count: bankCount }));
   let error = $state("");
@@ -24,23 +27,6 @@
   let targetBank = $state(1);
   let targetSlot = $state(1);
   let targetName = $state("");
-
-  function blankPatch(name: string): Patch {
-    return {
-      name,
-      tft_color: "#00ff88",
-      bindings: hardware.switches.map(sw => ({
-        switch: sw,
-        mode: "tap" as BindingMode,
-        label: "",
-        // Per-switch default color so the LED is visible from the start.
-        // Same color across patches when a switch is used (see
-        // lib/switch-colors.ts).
-        led: { on: defaultLedFor(sw) },
-        actions: { press: { messages: [] } },
-      })),
-    };
-  }
 
   function clonePatch(src: Patch, name: string): Patch {
     const clone = JSON.parse(JSON.stringify(src)) as Patch;
@@ -80,7 +66,7 @@
     if (dialog !== "delete" && (!ready || !targetIsValid)) return;
     try {
       if (dialog === "new") {
-        const patch = blankPatch(targetName.trim() || "New patch");
+        const patch = newPatchAt(targetName.trim() || "New patch", targetBank, targetSlot, manifest, activeKind, device);
         await cmd.putPatch(targetBank, targetSlot, patch);
         await cmd.listPatches();
         await cmd.switchPatch(targetBank, targetSlot);

@@ -86,22 +86,16 @@ describe("HardwareModelPicker", () => {
   });
 });
 
-describe("new patches follow the pedal model", () => {
-  it("binds exactly the Mini 6 switches", async () => {
-    render(PatchActions, { patches: [], currentPatchEnvelope: null, hardware: MINI_6 });
-    await fireEvent.click(screen.getByRole("button", { name: "+ New patch" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Create", exact: true }));
-    await waitFor(() => expect(protocol.cmd.putPatch).toHaveBeenCalled());
-    const patch = (protocol.cmd.putPatch.mock.calls[0] as unknown[])[2] as { bindings: Array<{ switch: string }> };
-    expect(patch.bindings.map((b) => b.switch)).toEqual(["1", "2", "3", "A", "B", "C"]);
-  });
-
-  it("keeps binding all ten switches on the 10-switch Captain", async () => {
+describe("new patches on either pedal model", () => {
+  // A new patch used to bind every switch of the model as an empty tap. A
+  // bound switch is not free for the Preset navigation row, so the rig
+  // switches did nothing on new patches; now no switch of any model is bound.
+  it("leaves every switch unbound, so no binding can name a switch the pedal lacks", async () => {
     render(PatchActions, { patches: [], currentPatchEnvelope: null });
     await fireEvent.click(screen.getByRole("button", { name: "+ New patch" }));
     await fireEvent.click(screen.getByRole("button", { name: "Create", exact: true }));
     await waitFor(() => expect(protocol.cmd.putPatch).toHaveBeenCalled());
-    const patch = (protocol.cmd.putPatch.mock.calls[0] as unknown[])[2] as { bindings: Array<{ switch: string }> };
-    expect(patch.bindings.map((b) => b.switch)).toEqual(CAPTAIN_10.switches);
+    const patch = (protocol.cmd.putPatch.mock.calls[0] as unknown[])[2] as { bindings: unknown[] };
+    expect(patch.bindings).toEqual([]);
   });
 });

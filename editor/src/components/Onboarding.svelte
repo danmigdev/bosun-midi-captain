@@ -7,6 +7,7 @@
   import ColorField from "./ColorField.svelte";
   import HardwareModelPicker from "./HardwareModelPicker.svelte";
   import { CAPTAIN_10, type HardwareLayout } from "../lib/hardware";
+  import { starterKit } from "../lib/starter-layout";
 
   type Props = {
     connected: boolean;
@@ -105,6 +106,11 @@
     busy = false;
     step = "done";
   }
+
+  // The profile made here can have the starter layout (Patches page): say so
+  // on the last step, where the reader would otherwise face an empty grid.
+  let starterOffered = $derived(activation !== "" && !!starterKit(manifest, profileKind,
+    profileKind === "kemper_head" ? { kemper: { generation: kemperSetup.generation, mode: kemperSetup.mode } } : {}));
 
   // Auto-fill id from name until the user edits the id field.
   let idTouched = $state(false);
@@ -216,10 +222,17 @@
           switch to it. Choose it in the profile menu at the top.
         </p>
       {/if}
-      <p class="lede">
-        Head to <strong>Home</strong> for a quick status check, or jump
-        straight to <strong>Patches</strong> to start editing.
-      </p>
+      {#if starterOffered}
+        <p class="lede">
+          Open <strong>Patches</strong> and choose <strong>Starter layout</strong>:
+          it sets up your rigs, banks and effect switches in one step.
+        </p>
+      {:else}
+        <p class="lede">
+          Head to <strong>Home</strong> for a quick status check, or jump
+          straight to <strong>Patches</strong> to start editing.
+        </p>
+      {/if}
       <div class="actions">
         <button class="primary" onclick={finish}>Open Bosun</button>
       </div>

@@ -43,3 +43,39 @@ describe("PatchActions delete", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("including its unsaved edits");
   });
 });
+
+describe("PatchActions new patch", () => {
+  const channel = { type: "int" as const, min: 1, max: 16, default: 1 };
+  const manifest = {
+    core_messages: {},
+    plugins: { kemper_player: { label: "Kemper Player", version: "1", messages: { kemper_rig: {
+      label: "Select Rig",
+      params: { bank: { type: "int" as const, min: 1, max: 25, default: 1 }, rig: { type: "int" as const, min: 1, max: 5, default: 1 }, channel },
+    } } } },
+  };
+
+  async function createAt(props: Record<string, unknown>, bank: string, slot: string) {
+    render(PatchActions, { patches, currentPatchEnvelope: null, ...props });
+    await fireEvent.click(screen.getByRole("button", { name: "+ New patch" }));
+    await fireEvent.input(screen.getByLabelText("Bank"), { target: { value: bank } });
+    await fireEvent.input(screen.getByLabelText("Slot"), { target: { value: slot } });
+    await fireEvent.click(screen.getByRole("button", { name: "Create", exact: true }));
+    await waitFor(() => expect(mock.cmd.switchPatch).toHaveBeenCalled());
+    return mock.cmd.putPatch.mock.calls[0] as unknown[];
+  }
+
+  it("loads the rig of the place it is made at, on the profile's channel, with its switches unbound", async () => {
+    const [bank, slot, patch] = await createAt({ manifest, activeKind: "kemper_player", device: { midi_channel: 4 } }, "3", "2");
+    expect([bank, slot]).toEqual([3, 2]);
+    expect(patch).toEqual({
+      name: "New patch", tft_color: "#00ff88",
+      on_enter: { messages: [{ type: "kemper_rig", bank: 3, rig: 2, channel: 4 }] },
+      bindings: [],
+    });
+  });
+
+  it("sends nothing on enter on a profile that cannot select a rig", async () => {
+    const [, , patch] = await createAt({ manifest, activeKind: "generic_midi", device: {} }, "3", "2");
+    expect(patch).toEqual({ name: "New patch", tft_color: "#00ff88", bindings: [] });
+  });
+});
