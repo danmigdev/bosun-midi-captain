@@ -451,6 +451,9 @@ jobs:
     needs: [verify, native-package, build, android]
     if: github.event_name == 'push' || github.event.inputs.platform == 'all'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write   # to start the workflow that publishes the guide
     steps:
       - uses: actions/checkout@v7
         with:
@@ -473,3 +476,17 @@ jobs:
             --notes-file "$notes" --draft=false \
             --prerelease=${{ needs.verify.outputs.prerelease }} \
             --latest=${{ needs.verify.outputs.prerelease != 'true' }}
+      # GitHub starts no workflow from an event made with a workflow's own
+      # token, so the release published above does not start "Publish the
+      # guide" by its `release` trigger: 0.9.0 was published with the guide
+      # left at the release before. A workflow may start another one by
+      # workflow_dispatch, so the guide is started here, from the tag of the
+      # release. Not for a pre-release, which leaves the published guide as it
+      # is, and not when an existing tag is built again by hand, which would
+      # put the guide of an older release over a newer one.
+      - name: Publish the guide of this release
+        if: github.event_name == 'push' && needs.verify.outputs.prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh workflow run guide.yml --ref "$RELEASE_TAG"

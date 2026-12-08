@@ -4,7 +4,8 @@ name: Publish the guide
 # (https://danmigdev.github.io/bosun-midi-captain/). The builder looks up every link, anchor and picture of the site and refuses
 # an address outside it that is not the project's own: a site with one that does not hold is not made, and nothing is published.
 # When a release is published, from that release's tag, and by hand, from the branch it is started on. A pre-release leaves the
-# published guide as it is.
+# published guide as it is. The Release workflow publishes a release with its own token, and GitHub starts no workflow from that:
+# its last step starts this one by hand, from the tag. The release trigger is for a release that a person publishes.
 # Only GitHub's own actions take part, each pinned to the commit of its release, and the build fetches nothing: the site is plain
 # files made by one script of the repository, with the standard library of Python. The job that builds may read; only the job
 # that publishes may write, and only to Pages.

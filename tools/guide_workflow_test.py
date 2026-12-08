@@ -1,6 +1,7 @@
 """The workflow that publishes the guide (.github/workflows/guide.yml): when it runs, what it may do, that it builds the site with
-the repository's own builder, and that nothing but GitHub's own actions takes part. Read as text, and as YAML where PyYAML is
-installed. Nothing is run or published here: the deployment itself can only be seen on GitHub."""
+the repository's own builder, and that nothing but GitHub's own actions takes part; and that the Release workflow starts it once
+it has published a release. Read as text, and as YAML where PyYAML is installed. Nothing is run or published here: the deployment
+itself can only be seen on GitHub."""
 from __future__ import annotations
 
 import re
@@ -21,6 +22,7 @@ PAGES = {'actions/configure-pages', 'actions/upload-pages-artifact', 'actions/de
 # commits of their releases of 6 December 2026 (configure-pages 6.0.0, upload-pages-artifact 5.0.0, deploy-pages 5.0.1), as the
 # others are.
 NAMED_BY_VERSION = set()
+RELEASE = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
 
 
 class TheText(unittest.TestCase):
@@ -65,6 +67,31 @@ class TheText(unittest.TestCase):
         self.assertNotIn('write-all', CODE)
         build = CODE[CODE.index('\n  build:'):CODE.index('\n  deploy:')]
         self.assertNotIn('write', build)                                                    # the job that runs the repository's code only reads
+
+
+class StartedByTheRelease(unittest.TestCase):
+    """GitHub starts no workflow from a release that a workflow published with its own token: 0.9.0 was published and the guide
+    stayed as it was. The Release workflow starts the guide itself, by workflow_dispatch, which such a token may raise."""
+
+    def setUp(self):
+        code = '\n'.join(line.split(' #')[0] for line in RELEASE.split('\n') if not line.lstrip().startswith('#'))
+        self.publish = code[code.index('\n  publish:'):]
+
+    def test_the_job_that_publishes_the_release_starts_the_guide_afterwards(self):
+        self.assertIn('run: gh workflow run guide.yml --ref "$RELEASE_TAG"\n', self.publish)
+        self.assertLess(self.publish.index('gh release edit "$RELEASE_TAG"'), self.publish.index('gh workflow run guide.yml'))
+        self.assertTrue((ROOT / '.github/workflows/guide.yml').is_file())
+        self.assertIn('workflow_dispatch:', CODE)                                           # what it is started by
+
+    def test_from_the_tag_of_a_new_release_that_is_not_a_pre_release(self):
+        step = self.publish[self.publish.index('- name: Publish the guide of this release'):]
+        self.assertIn("if: github.event_name == 'push' && needs.verify.outputs.prerelease != 'true'\n", step)
+        self.assertIn('RELEASE_TAG: ${{ github.ref_name }}\n', step)                        # the tag that was pushed, never an input
+        self.assertNotIn('github.event.inputs', step)
+
+    def test_only_that_job_may_start_workflows(self):
+        self.assertEqual(RELEASE.count('actions: write'), 1)
+        self.assertRegex(self.publish, r'\n    permissions:\n      contents: write\n      actions: write\s*\n    steps:')
 
 
 @unittest.skipUnless(yaml, 'PyYAML is not installed')
